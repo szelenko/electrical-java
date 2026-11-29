@@ -49,4 +49,6 @@ docker run --rm -v "$PWD":/work -w /work python:3.13-slim sh -c \
   "pip install -r docs/requirements.txt && mkdocs build --strict --site-dir /tmp/site"
 ```
 
+The offline copy for the application (`:app:offlineDocs`, also in Docker) is described in [Packaging](packaging.md#offline-documentation).
+
 `strict` turns warnings (broken links, missing images) into errors. On a push to `main` that touches `docs/**`, `mkdocs.yml` or the workflow, GitHub Actions builds the site with the pinned versions of `docs/requirements.txt` and deploys it to GitHub Pages (`actions/upload-pages-artifact` + `actions/deploy-pages`). In the repository settings, Pages must use the source "GitHub Actions".

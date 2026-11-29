@@ -22,7 +22,7 @@ app/    app.electrical.app   — JavaFX UI; depends on core
 | `summary` | The text description / contents table of a panel |
 | `pdf` | Paper, orientation, page geometry and file naming (no PDF library: it lives in `app`) |
 
-`app.electrical.app.*`: `panels` (list, trash, name dialogs, `PanelsModel`), `editor` (schematic view, gestures, properties panel, add dialog), `export` (PDFBox), `settings` (themes, settings file), `i18n` (message bundles), `Background` and `ElectricalApp`.
+`app.electrical.app.*`: `panels` (list, trash, name dialogs, `PanelsModel`), `editor` (schematic view, gestures, properties panel, add dialog), `export` (PDFBox), `settings` (themes, settings file), `i18n` (message bundles), `Background`, `Documentation` (the Help button / F1: the offline documentation from `java.home/docs`, opened in the system browser) and `ElectricalApp`.
 
 `AppVersion` reads the `version.properties` resource (version and short commit) that Gradle generates at build time (`generateVersion`); the value is read once and cached. Without the resource, the main window shows no version line.
 

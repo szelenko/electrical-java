@@ -54,6 +54,118 @@ tasks.named<JavaExec>("run") {
     jvmArgs(nativeAccess, "--add-modules=$unsupportedModule")
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// Offline documentation: the MkDocs site built a second time for file:// (mkdocs-offline.yml, OFFLINE=true) in a Docker
+// container (no network while it runs, the invoking user, the project read-only) from a small local image with the pinned
+// requirements. It is shipped as `docs/` inside every runtime image (java.home/docs) and opened by the Help button.
+// Not part of `check`; needs a running Docker daemon.
+// ---------------------------------------------------------------------------------------------------------------------
+
+val docsImage = libs.versions.docs.image.get()
+val docsDockerfile = layout.projectDirectory.file("src/packaging/docs/Dockerfile")
+// every transitive version of docs/requirements.txt (the GitHub Pages workflow installs requirements.txt itself)
+val docsRequirements = layout.projectDirectory.file("src/packaging/docs/requirements.lock")
+val docsShim = layout.projectDirectory.file("src/packaging/docs/overrides/assets/javascripts/iframe-worker-shim.js")
+val docsShimSha256 = libs.versions.docs.iframe.shim.sha256.get()
+val docsImageTag = provider {
+    val digest = MessageDigest.getInstance("SHA-256")
+    digest.update(docsDockerfile.asFile.readBytes())
+    digest.update(docsRequirements.asFile.readBytes())
+    digest.update(docsImage.toByteArray())
+    "electrical-docs:" + digest.digest().joinToString("") { "%02x".format(it) }.take(12)
+}
+val offlineDocsDir = layout.buildDirectory.dir("offline-docs")
+
+val docsDockerImage = tasks.register("docsDockerImage") {
+    description = "Builds the local documentation image (pinned mkdocs requirements) unless its tag already exists"
+    inputs.file(docsDockerfile)
+    inputs.file(docsRequirements)
+    inputs.property("base", docsImage)
+    doLast {
+        val tag = docsImageTag.get()
+        val exists = ProcessBuilder("docker", "image", "inspect", tag).redirectErrorStream(true)
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD).start().waitFor() == 0
+        if (exists) return@doLast
+        // the build context is src/packaging/docs (it holds requirements.lock; overrides/ is dockerignored)
+        val build = ProcessBuilder("docker", "build", "--build-arg", "BASE=$docsImage", "-t", tag,
+                "-f", docsDockerfile.asFile.path, docsRequirements.asFile.parent).redirectErrorStream(true)
+                .redirectOutput(ProcessBuilder.Redirect.INHERIT).start().waitFor()
+        check(build == 0) { "docker build of $tag failed (is the Docker daemon running? sudo systemctl start docker)" }
+    }
+}
+
+val offlineDocs = tasks.register<Exec>("offlineDocs") {
+    group = "documentation"
+    description = "Builds the offline copy of the documentation (MkDocs in Docker) -> build/offline-docs"
+    dependsOn(docsDockerImage)
+    inputs.dir(rootProject.layout.projectDirectory.dir("docs"))
+    inputs.file(rootProject.layout.projectDirectory.file("mkdocs.yml"))
+    inputs.file(rootProject.layout.projectDirectory.file("mkdocs-offline.yml"))
+    inputs.dir(layout.projectDirectory.dir("src/packaging/docs/overrides"))
+    inputs.file(docsDockerfile)
+    inputs.property("docsImage", docsImage)
+    outputs.dir(offlineDocsDir)
+    inputs.file(docsRequirements)
+    doFirst {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val shimHash = sha256Hex(digest.also { it.update(docsShim.asFile.readBytes()) })
+        if (shimHash != docsShimSha256) {
+            throw GradleException("iframe-worker-shim.js has sha256 $shimHash but docs-iframe-shim-sha256 pins $docsShimSha256")
+        }
+        val out = offlineDocsDir.get().asFile
+        delete(out)
+        out.mkdirs()
+        fun id(option: String) = providers.exec { commandLine("id", option) }.standardOutput.asText.get().trim()
+        commandLine("docker", "run", "--rm", "--network", "none", "-u", "${id("-u")}:${id("-g")}", "-e", "HOME=/tmp",
+                "-e", "OFFLINE=true", "-v", "${rootProject.projectDir.absolutePath}:/work:ro", "-v", "${out.absolutePath}:/out",
+                "-w", "/work", docsImageTag.get(), "mkdocs", "build", "--strict", "-f", "mkdocs-offline.yml", "--site-dir", "/out")
+    }
+    doLast { verifyNoRemoteAssets(offlineDocsDir.get().asFile) }
+}
+
+/**
+ * Copies the offline documentation into the runtime image [target] as `docs/` (java.home/docs at run time), without the
+ * source maps and the lunr language packs (the search index is English only, the worker loads no pack for it).
+ */
+fun Project.copyOfflineDocs(target: Directory) {
+    copy {
+        from(offlineDocsDir) {
+            exclude("**/*.map", "assets/javascripts/lunr/**")
+        }
+        into(target.dir("docs"))
+    }
+}
+
+/** Fails when the built site loads anything from the network (scripts, styles, images, frames, CSS url/@import) or fetches repository facts. */
+fun verifyNoRemoteAssets(site: File) {
+    val loaded = Regex("""<(?:script|link|img|iframe|source|video|audio|embed)\b[^>]*\b(?:src|href|srcset)="(?:https?:)?//[^"]*"[^>]*>""")
+    val cssRemote = Regex("""url\(\s*['"]?(?:https?:)?//|@import\s+['"(]?\s*(?:https?:)?//""")
+    val problems = mutableListOf<String>()
+    site.walkTopDown().filter { it.isFile }.forEach { file ->
+        val relative = file.relativeTo(site).path
+        when (file.extension) {
+            "html" -> {
+                val text = file.readText()
+                loaded.findAll(text).filterNot { it.value.contains("rel=\"canonical\"") }
+                        .forEach { problems += "$relative loads ${it.value.take(120)}" }
+                if (text.contains("data-md-component=\"source\"")) problems += "$relative fetches repository facts (data-md-component=source)"
+            }
+            "css" -> if (cssRemote.containsMatchIn(file.readText())) problems += "$relative has a remote url()/@import"
+        }
+    }
+    if (problems.isNotEmpty()) throw GradleException("The offline documentation is not offline:\n" + problems.take(10).joinToString("\n"))
+}
+
+tasks.named<JavaExec>("run") {
+    // the documentation is not built by `run` (it needs Docker): the Help button uses it when :app:offlineDocs has run
+    doFirst {
+        val docs = offlineDocsDir.get().asFile
+        if (docs.resolve("index.html").isFile) {
+            systemProperty("electrical.docs.dir", docs.absolutePath)
+        }
+    }
+}
+
 /** The headless JavaFX test setup (Monocle software pipeline, no display) shared by `test` and `screenshots`. */
 fun Test.headlessFx() {
     // tests run on the class path (unnamed module)
@@ -97,15 +209,18 @@ tasks.register<Test>("screenshots") {
     }
 }
 
-// the third-party licences and notices ship inside the runtime image (and so in the jpackage output)
+// the third-party licences, notices and the offline documentation ship inside the runtime image (and so in the jpackage output)
 tasks.named("jlink") {
+    dependsOn(offlineDocs)
     inputs.file(rootProject.layout.projectDirectory.file("LICENSE"))
+    inputs.files(offlineDocs)
     doLast {
         copy {
             from(layout.projectDirectory.dir("src/packaging/legal"))
             from(rootProject.layout.projectDirectory.file("LICENSE")) { rename { "LICENSE.txt" } }
             into(jlink.imageDir.dir("legal"))
         }
+        copyOfflineDocs(jlink.imageDir.get())
     }
 }
 
@@ -286,7 +401,7 @@ fun registerCrossRuntime(taskName: String, platform: String, jdkArchive: String,
     group = "distribution"
     description = "Cross-links the $platform x64 runtime image (jlink of the host JDK + $platform JDK and JavaFX jmods)"
     // prepareModulesDir builds the modular application jars and the merged PDFBox module in build/jlinkbase/jlinkjars
-    dependsOn("prepareModulesDir", checkHostJlink)
+    dependsOn("prepareModulesDir", checkHostJlink, offlineDocs)
     dependsOn(downloadTasks)
     val jmodsRoot = layout.buildDirectory.dir("$platform/jmods")
     val appModules = layout.buildDirectory.dir("$platform/modules")
@@ -296,6 +411,7 @@ fun registerCrossRuntime(taskName: String, platform: String, jdkArchive: String,
     inputs.files(downloads.map { it.file(jdkArchive) }, downloads.map { it.file(javafxArchive) })
     inputs.dir(layout.buildDirectory.dir("jlinkbase/jlinkjars"))
     inputs.dir(legal)
+    inputs.files(offlineDocs)
     inputs.file(rootProject.layout.projectDirectory.file("LICENSE"))
     inputs.property("modules", crossModules)
     inputs.property("jlinkOptions", jlinkOptions)
@@ -331,6 +447,7 @@ fun registerCrossRuntime(taskName: String, platform: String, jdkArchive: String,
             from(rootProject.layout.projectDirectory.file("LICENSE")) { rename { "LICENSE.txt" } }
             into(output.get().dir("legal"))
         }
+        copyOfflineDocs(output.get())
         forceDelete(jmodsRoot.get().asFile)
         forceDelete(appModules.get().asFile)
     }
@@ -465,8 +582,8 @@ val appImage = tasks.register<Exec>("appImage") {
 
 tasks.register("dist") {
     group = "distribution"
-    description = "Builds the .deb, the AppImage and the Windows setup into build/dist"
-    dependsOn("jpackage", appImage, windowsInstaller)
+    description = "Builds the .deb, the AppImage and the Windows setup into build/dist (each with the offline documentation)"
+    dependsOn("jpackage", appImage, windowsInstaller, offlineDocs)
     doLast {
         copy {
             from(layout.buildDirectory.dir("jpackage")) { include("electrical_${appVersion}_*.deb") }

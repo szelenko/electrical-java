@@ -14,6 +14,7 @@ On macOS use `Cmd` instead of `Ctrl`. The editor shortcuts do not work while the
 | `Enter` in a form field | Apply the value |
 | `Esc` in a form field | Revert to the previous value |
 | `Ctrl` when releasing a dragged element | Create a copy instead of moving |
+| `F1` | Open the documentation in the browser (works on every screen, also outside the editor) |
 
 There is no separate shortcut for saving — use the **Save** button.
 

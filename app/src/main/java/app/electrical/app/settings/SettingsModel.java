@@ -21,6 +21,7 @@ public final class SettingsModel {
     private final ObjectProperty<Locale> language;
     private final IntegerProperty addElementPhases;
     private final BooleanProperty translucent;
+    private final ObjectProperty<WindowSize> addElementSize;
 
     public SettingsModel(SettingsFile file, Background background) {
         this.file = file;
@@ -30,10 +31,12 @@ public final class SettingsModel {
         language = new SimpleObjectProperty<>(loaded.language());
         addElementPhases = new SimpleIntegerProperty(loaded.addElementPhases());
         translucent = new SimpleBooleanProperty(loaded.translucent());
+        addElementSize = new SimpleObjectProperty<>(loaded.addElementSize());
         theme.addListener(o -> save());
         language.addListener(o -> save());
         addElementPhases.addListener(o -> save());
         translucent.addListener(o -> save());
+        addElementSize.addListener(o -> save());
     }
 
     public ObjectProperty<ThemeChoice> themeProperty() {
@@ -54,9 +57,14 @@ public final class SettingsModel {
         return translucent;
     }
 
+    /** The remembered size of the add-element dialog ({@link WindowSize#UNSET} until it is resized). */
+    public ObjectProperty<WindowSize> addElementSizeProperty() {
+        return addElementSize;
+    }
+
     private void save() {
         AppSettings snapshot = new AppSettings(theme.get(), language.get(), addElementPhases.get(),
-                translucent.get());
+                translucent.get(), addElementSize.get());
         background.run(() -> {
             file.save(snapshot);
             return snapshot;

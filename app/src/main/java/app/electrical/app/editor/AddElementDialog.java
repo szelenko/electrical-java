@@ -1,6 +1,7 @@
 package app.electrical.app.editor;
 
 import app.electrical.app.i18n.Messages;
+import app.electrical.app.settings.WindowSize;
 import app.electrical.core.editor.Creation;
 import app.electrical.core.model.AccessoryType;
 import app.electrical.core.model.BusbarType;
@@ -12,7 +13,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.function.Supplier;
+import javafx.beans.property.ObjectProperty;
 import javafx.geometry.Insets;
+import javafx.geometry.Rectangle2D;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
@@ -28,11 +31,15 @@ import javafx.scene.control.Tooltip;
 import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
+import javafx.stage.Screen;
+import javafx.stage.Stage;
 import javafx.stage.Window;
 
 /**
  * The add-element dialog (the web {@code AddElementDialog}): cards with a picture, a name and the creation defaults, in
- * groups, in 1-phase or 3-phase mode. A card with a reason is disabled and shows it.
+ * groups, in 1-phase or 3-phase mode. A card with a reason is disabled and shows it. The dialog is resizable: the
+ * cards reflow to the width (and scroll when they do not fit the height); the size set by the user is remembered
+ * in the settings and restored within the visual bounds of the screen the dialog opens on.
  */
 final class AddElementDialog extends Dialog<Void> {
 
@@ -47,7 +54,16 @@ final class AddElementDialog extends Dialog<Void> {
     private final Thumbnails thumbnails;
     private final VBox body = new VBox(12);
 
-    AddElementDialog(EditorModel model, Window owner) {
+    /** The smallest outer size: the mode switch, one card and the close button stay visible. */
+    private static final int MIN_WIDTH = 420;
+    private static final int MIN_HEIGHT = 320;
+    private static final double DEFAULT_VIEWPORT_WIDTH = 760;
+    private static final double DEFAULT_VIEWPORT_HEIGHT = 560;
+    /** Room left around the scroll pane in the outer window (title bar, borders, the button bar, paddings). */
+    private static final double CHROME_WIDTH = 60;
+    private static final double CHROME_HEIGHT = 140;
+
+    AddElementDialog(EditorModel model, Window owner, ObjectProperty<WindowSize> remembered) {
         this.model = model;
         this.m = model.messages();
         this.thumbnails = new Thumbnails(m, model.paletteProperty().get());
@@ -57,10 +73,56 @@ final class AddElementDialog extends Dialog<Void> {
                 ButtonBar.ButtonData.CANCEL_CLOSE));
         ScrollPane scroll = new ScrollPane(body);
         scroll.setFitToWidth(true);
-        scroll.setPrefViewportWidth(760);
-        scroll.setPrefViewportHeight(560);
+        Rectangle2D screen = visualBounds(owner);
+        // the minimum never exceeds a tiny screen
+        int minWidth = (int) Math.min(MIN_WIDTH, screen.getWidth());
+        int minHeight = (int) Math.min(MIN_HEIGHT, screen.getHeight());
+        double scrollMinWidth = Math.max(0, minWidth - CHROME_WIDTH);
+        double scrollMinHeight = Math.max(0, minHeight - CHROME_HEIGHT);
+        scroll.setPrefViewportWidth(Math.max(scrollMinWidth, Math.min(DEFAULT_VIEWPORT_WIDTH, screen.getWidth() - CHROME_WIDTH)));
+        scroll.setPrefViewportHeight(Math.max(scrollMinHeight, Math.min(DEFAULT_VIEWPORT_HEIGHT, screen.getHeight() - CHROME_HEIGHT)));
+        // the scroll pane takes all the room the dialog gets
+        scroll.setMinSize(scrollMinWidth, scrollMinHeight);
         getDialogPane().setContent(scroll);
+        setResizable(true);
+        WindowSize size = remembered.get().clampedTo(screen, minWidth, minHeight);
+        if (size.isSet()) {
+            setWidth(size.width());
+            setHeight(size.height());
+        }
+        // the remembered size changes only when the user resized the dialog (and did not maximise it): compare with
+        // the size it was shown at
+        double[] shown = new double[2];
+        Stage[] stage = new Stage[1];
+        setOnShown(e -> {
+            if (getDialogPane().getScene().getWindow() instanceof Stage shownStage) {
+                stage[0] = shownStage;
+                shownStage.setMinWidth(minWidth);
+                shownStage.setMinHeight(minHeight);
+                shown[0] = shownStage.getWidth();
+                shown[1] = shownStage.getHeight();
+            }
+        });
+        setOnHidden(e -> {
+            WindowSize now = new WindowSize((int) Math.round(getWidth()), (int) Math.round(getHeight()));
+            boolean maximized = stage[0] != null && stage[0].isMaximized();
+            if (!maximized && now.isSet()
+                    && (Math.abs(now.width() - shown[0]) >= 1 || Math.abs(now.height() - shown[1]) >= 1)) {
+                remembered.set(now);
+            }
+        });
         build();
+    }
+
+    /** The visual bounds (without task bars) of the screen under the centre of the owner window; the primary screen without an owner. */
+    private static Rectangle2D visualBounds(Window owner) {
+        if (owner != null) {
+            var screens = Screen.getScreensForRectangle(owner.getX() + owner.getWidth() / 2, owner.getY() + owner.getHeight() / 2, 1, 1);
+            if (!screens.isEmpty()) {
+                return screens.get(0).getVisualBounds();
+            }
+        }
+        return Screen.getPrimary().getVisualBounds();
     }
 
     private void build() {

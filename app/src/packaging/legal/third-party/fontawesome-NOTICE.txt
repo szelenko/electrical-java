@@ -1,0 +1,9 @@
+Font Awesome Free 6.7.2 by @fontawesome - https://fontawesome.com
+Copyright 2024 Fonticons, Inc.
+
+The icons embedded in the offline documentation pages (repository, navigation icons) are licensed under
+Creative Commons Attribution 4.0 International (CC BY 4.0): https://creativecommons.org/licenses/by/4.0/
+(Fonts: SIL OFL 1.1, code: MIT; neither is shipped). Full terms: https://fontawesome.com/license/free
+
+The icons of the search box, menus and the like in the Material for MkDocs stylesheet come from Material Design Icons
+(Apache-2.0, see ikonli-Apache-2.0-LICENSE.txt).

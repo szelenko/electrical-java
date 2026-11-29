@@ -7,6 +7,7 @@ import app.electrical.app.settings.SettingsFile;
 import app.electrical.app.settings.ThemeChoice;
 import app.electrical.app.settings.ThemeMode;
 import app.electrical.app.settings.ThemePalette;
+import app.electrical.app.settings.WindowSize;
 import app.electrical.core.editor.ItemRef;
 import app.electrical.core.editor.RailCommands;
 import app.electrical.core.format.PanelCodec;
@@ -100,7 +101,7 @@ abstract class ScreenshotsBase {
         outDir = Path.of(System.getProperty("electrical.screenshots.dir")).resolve(locale.getLanguage());
         seed();
         new SettingsFile(dataDir).save(new AppSettings(new ThemeChoice(ThemeMode.LIGHT, ThemePalette.BLUE), locale, 1,
-                false));
+                false, WindowSize.UNSET));
         System.setProperty("electrical.data.dir", dataDir.toString());
         new ElectricalApp().start(primary);
         primary.setX(0);

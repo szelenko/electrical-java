@@ -27,9 +27,28 @@
 
 Потрібна **мережа** при першому запуску (завантаження пишуться в `.part`, хешуються, порівнюються із закріпленим SHA-256 і лише тоді переміщуються в `app/build/downloads`; розбіжність видаляє частковий файл) і **запущений демон Docker**. `makensis` та `appimagetool` працюють у одноразових контейнерах невеликого локального образу (`app/src/packaging/docker/Dockerfile`: закріплена база Debian + `nsis` + `file`, збирається один раз задачею `:app:packagingDockerImage`); контейнери без мережі, від імені користувача, бачать проєкт лише для читання й пишуть тільки в `app/build/dist`.
 
+## Офлайн-документація
+
+`:app:offlineDocs` збирає другу копію сайту MkDocs для `file://` у `app/build/offline-docs`: `mkdocs-offline.yml` (успадковує `mkdocs.yml`) вимикає каталожні URL, веб-шрифт і URL сайту, постачає shim `iframe-worker` локально (`app/src/packaging/docs/overrides`; плагін `offline` інакше завантажував би його з unpkg.com), а змінна середовища `OFFLINE=true` вмикає плагін Material `offline` (вбудований індекс пошуку). Збірка для GitHub Pages не змінюється (плагін типово вимкнений). Збірка йде в одноразовому контейнері невеликого локального образу (`app/src/packaging/docs/Dockerfile`: закріплений `python:3.13-slim` + `docs/requirements.txt`, збирається один раз задачею `:app:docsDockerImage`) **без мережі**, від імені користувача, з проєктом лише для читання; потрібен запущений демон Docker, задача **не входить до `check`**.
+
+Результат копіюється в кожен образ середовища як **`docs/`** — програма знаходить його як `java.home/docs`:
+
+| Дистрибутив | Де лежить документація |
+|---|---|
+| образ `:app:jlink` | `app/build/image/docs` |
+| `.deb` (jpackage) | `/opt/electrical/lib/runtime/docs` |
+| AppImage | `runtime/docs` усередині AppImage |
+| Windows setup | `%LOCALAPPDATA%\Programs\Electrical\runtime\docs` (видаляється разом із середовищем при оновленні та видаленні) |
+
+**Відкриття в Linux.** `Documentation` копіює документацію (з `java.home/docs`, а в розробці — з `electrical.docs.dir`, щоб поведінка була однакова) до `~/Electrical/docs/<версія програми>/` у робочому потоці `Background`, потім відкриває копію: браузери snap/Flatpak не читають `/opt`, а точка монтування AppImage зникає після виходу. Копія пишеться в тимчасову теку поруч із цільовою й атомарно перейменовується; маркер `.copied-from` містить `версія:mtime index.html`, тож нова збірка тієї ж версії копіюється знову; інші теки в `~/Electrical/docs` видаляються. Windows і macOS відкривають встановлені файли напряму (URI через `toASCIIString`).
+
+У скопійованому сайті немає source map і мовних пакетів lunr (індекс пошуку лише англійською). Ліцензії сторонніх компонентів (Material for MkDocs, lunr, escape-html, iframe-worker, іконки Font Awesome) лежать у `legal/third-party`. Офлайн-збірка має дві перевірки: вбудований shim `iframe-worker` звіряється з `docs-iframe-shim-sha256`, а результат сканується так, щоб жоден скрипт, стиль, зображення чи CSS `url()` не вантажилися з мережі й не було компонента «фактів про репозиторій» (перевизначення `partials/source.html`). Образ збірки ставить `app/src/packaging/docs/requirements.lock` (усі транзитивні версії, `pip freeze`; перегенеруйте при зміні `docs/requirements.txt`).
+
+Від `:app:offlineDocs` залежать `:app:jlink`, крос-злінковані середовища, а отже й `:app:jpackage` та `:app:dist`. Для `:app:run` системна властивість `electrical.docs.dir` вказує на `app/build/offline-docs`, якщо ця тека існує (раз запустіть `:app:offlineDocs`); без неї кнопка «Довідка» показує повідомлення «документацію не знайдено» зі шляхом.
+
 ## Закріплення (pins)
 
-Усі закріплення — версії бібліотек, контрольні суми jmods Temurin і JavaFX, `appimagetool` і середовище AppImage, дайджест базового образу Docker — лежать у `gradle/libs.versions.toml`. Обидва крос-злінковані середовища робить `jlink` хоста з **jmods Eclipse Temurin цільової платформи** та jmods JavaFX від Gluon. **jmods мають бути точно тієї версії, що й JDK хоста** (`temurin-jmods-version`): інакше збірка рано падає з повідомленням. Оновлюючи JDK хоста, оновіть разом `temurin-jmods-version` і два закріплення `temurin-jmods-*-sha256`.
+Усі закріплення — версії бібліотек, контрольні суми jmods Temurin і JavaFX, `appimagetool` і середовище AppImage, дайджест образу документації та базового образу Docker — лежать у `gradle/libs.versions.toml`. Обидва крос-злінковані середовища робить `jlink` хоста з **jmods Eclipse Temurin цільової платформи** та jmods JavaFX від Gluon. **jmods мають бути точно тієї версії, що й JDK хоста** (`temurin-jmods-version`): інакше збірка рано падає з повідомленням. Оновлюючи JDK хоста, оновіть разом `temurin-jmods-version` і два закріплення `temurin-jmods-*-sha256`.
 
 ## Windows setup
 

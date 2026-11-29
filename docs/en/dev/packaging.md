@@ -27,9 +27,28 @@ The application name and vendor are "Electrical"; installer icons are in `app/sr
 
 It needs **network** on the first run (downloads are streamed to `.part`, hashed, compared with the pinned SHA-256 and only then moved into `app/build/downloads`; a mismatch deletes the partial file) and a **running Docker daemon**. `makensis` and `appimagetool` run in throwaway containers of a small local image (`app/src/packaging/docker/Dockerfile`: a pinned Debian base + `nsis` + `file`, built once by `:app:packagingDockerImage`); the containers have no network, run as the invoking user, see the project read-only and write only `app/build/dist`.
 
+## Offline documentation
+
+`:app:offlineDocs` builds a second copy of the MkDocs site for `file://` into `app/build/offline-docs`: `mkdocs-offline.yml` (inherits `mkdocs.yml`) switches off directory URLs, the web font and the site URL, ships the `iframe-worker` shim locally (`app/src/packaging/docs/overrides`; the `offline` plugin would load it from unpkg.com) and the environment variable `OFFLINE=true` enables Material's `offline` plugin (inlined search index). The GitHub Pages build is unchanged (the plugin is disabled by default). The build runs in a throwaway container of a small local image (`app/src/packaging/docs/Dockerfile`: the pinned `python:3.13-slim` + `docs/requirements.txt`, built once by `:app:docsDockerImage`) **without network**, as the invoking user, with the project read-only; it needs a running Docker daemon and is **not part of `check`**.
+
+The result is copied into every runtime image as **`docs/`** — the application finds it as `java.home/docs`:
+
+| Distribution | Location of the documentation |
+|---|---|
+| `:app:jlink` image | `app/build/image/docs` |
+| `.deb` (jpackage) | `/opt/electrical/lib/runtime/docs` |
+| AppImage | `runtime/docs` inside the AppImage |
+| Windows setup | `%LOCALAPPDATA%\Programs\Electrical\runtime\docs` (removed with the runtime on update and uninstall) |
+
+**Opening on Linux.** `Documentation` copies the docs (from `java.home/docs`, or from `electrical.docs.dir` in development, so both behave alike) to `~/Electrical/docs/<app version>/` on the `Background` worker, then opens the copy: snap/Flatpak browsers cannot read `/opt`, and the AppImage mount is gone after exit. The copy goes to a temporary folder next to the target and is renamed atomically; the marker `.copied-from` holds `version:mtime of index.html`, so a new build of the same version is copied again; other folders under `~/Electrical/docs` are removed. Windows and macOS open the installed files directly (`toASCIIString` URI).
+
+The copied site leaves out source maps and the lunr language packs (the search index is English only). Its third-party licences (Material for MkDocs, lunr, escape-html, iframe-worker, Font Awesome icons) are in `legal/third-party`. The offline build has two guards: the vendored `iframe-worker` shim is checked against `docs-iframe-shim-sha256`, and the result is scanned so that no script, style, image or CSS `url()` loads from the network and the repository-facts component is gone (`partials/source.html` override). The build image installs `app/src/packaging/docs/requirements.lock` (all transitive versions, `pip freeze`; regenerate it when `docs/requirements.txt` changes).
+
+`:app:jlink`, the cross-linked runtimes and therefore `:app:jpackage` and `:app:dist` depend on `:app:offlineDocs`. For `:app:run` the system property `electrical.docs.dir` is set to `app/build/offline-docs` when that folder exists (run `:app:offlineDocs` once); without it the Help button shows the "documentation not found" message with the path.
+
 ## Pins
 
-All pins — library versions, Temurin and JavaFX jmods checksums, `appimagetool` and the AppImage runtime, the Docker base image digest — live in `gradle/libs.versions.toml`. Both cross-linked runtimes are made by the host's `jlink` from the Eclipse Temurin **jmods of the target platform** plus the Gluon JavaFX jmods. **The jmods must be exactly the host JDK's version** (`temurin-jmods-version`): the build fails early with a message otherwise. When the host JDK is updated, update `temurin-jmods-version` and the two `temurin-jmods-*-sha256` pins together.
+All pins — library versions, the documentation image digest, Temurin and JavaFX jmods checksums, `appimagetool` and the AppImage runtime, the Docker base image digest — live in `gradle/libs.versions.toml`. Both cross-linked runtimes are made by the host's `jlink` from the Eclipse Temurin **jmods of the target platform** plus the Gluon JavaFX jmods. **The jmods must be exactly the host JDK's version** (`temurin-jmods-version`): the build fails early with a message otherwise. When the host JDK is updated, update `temurin-jmods-version` and the two `temurin-jmods-*-sha256` pins together.
 
 ## Windows setup
 

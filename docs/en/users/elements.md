@@ -5,7 +5,7 @@ All elements are added with the **+** (Add element) dialog and go onto the selec
 ![Add dialog, 1 phase](../../images/en/add-element.png){ width=380 loading=lazy }
 ![Add dialog, 3 phases](../../images/en/add-element-3p.png){ width=380 loading=lazy }
 
-The dialog scrolls: the cards are grouped into **Protection**, **Switching**, **Loads** and **Terminals and busbars**, and the screenshots show only the top groups — scroll for the rest. A card that cannot be added right now is disabled and shows the reason.
+The dialog is **resizable**: drag its edges or corners (or maximise it) and the cards reflow to the new width; there is a minimum size that keeps the mode switch and a card visible. The size is remembered between runs (and kept inside the screen the dialog opens on). The dialog scrolls: the cards are grouped into **Protection**, **Switching**, **Loads** and **Terminals and busbars**, and the screenshots show only the top groups — scroll for the rest. A card that cannot be added right now is disabled and shows the reason.
 
 ## Devices
 

@@ -8,6 +8,7 @@ import app.electrical.app.panels.NameForm;
 import app.electrical.app.panels.PanelsModel;
 import app.electrical.app.panels.Screen;
 import app.electrical.app.panels.StoreErrors;
+import app.electrical.app.settings.WindowSize;
 import app.electrical.core.editor.EditorSession;
 import app.electrical.core.editor.ItemRef;
 import app.electrical.core.editor.ViolationItems;
@@ -28,6 +29,7 @@ import javafx.beans.Observable;
 import javafx.beans.binding.ObjectBinding;
 import javafx.beans.property.BooleanProperty;
 import javafx.beans.property.IntegerProperty;
+import javafx.beans.property.ObjectProperty;
 import javafx.event.EventHandler;
 import javafx.geometry.Insets;
 import javafx.geometry.Orientation;
@@ -94,6 +96,7 @@ public final class EditorScreen implements Screen {
     private final ObjectBinding<SchematicPalette> palette;
     private final IntegerProperty phases;
     private final BooleanProperty translucent;
+    private final ObjectProperty<WindowSize> addElementSize;
     private final BorderPane root = new BorderPane();
     private final Button backButton;
     private final EventHandler<KeyEvent> shortcuts = this::onKey;
@@ -135,7 +138,7 @@ public final class EditorScreen implements Screen {
      */
     public EditorScreen(Messages messages, PanelsModel panels, Background background, String panelId, Runnable back,
                         ObjectBinding<SchematicPalette> palette, IntegerProperty phases,
-                        BooleanProperty translucent) {
+                        BooleanProperty translucent, ObjectProperty<WindowSize> addElementSize) {
         this.messages = messages;
         this.panels = panels;
         this.background = background;
@@ -143,6 +146,7 @@ public final class EditorScreen implements Screen {
         this.palette = palette;
         this.phases = phases;
         this.translucent = translucent;
+        this.addElementSize = addElementSize;
         root.setId("editorScreen");
         root.setPadding(new Insets(8, 12, 8, 12));
         backButton = new Button(messages.get("editor.backToList"), new FontIcon(MaterialDesignA.ARROW_LEFT));
@@ -364,7 +368,7 @@ public final class EditorScreen implements Screen {
         addElement = new Button(null, new FontIcon(MaterialDesignP.PLUS));
         addElement.setId("addElementButton");
         addElement.getStyleClass().add("success");
-        addElement.setOnAction(e -> new AddElementDialog(model, root.getScene().getWindow()).showAndWait());
+        addElement.setOnAction(e -> new AddElementDialog(model, root.getScene().getWindow(), addElementSize).showAndWait());
 
         translucentButton = new ToggleButton(null, new FontIcon(MaterialDesignE.EYE_OUTLINE));
         translucentButton.setId("translucentToggle");

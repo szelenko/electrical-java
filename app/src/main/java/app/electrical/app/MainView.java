@@ -9,16 +9,22 @@ import app.electrical.app.panels.StoreErrors;
 import app.electrical.app.panels.TrashScreen;
 import app.electrical.app.settings.Appearance;
 import app.electrical.app.settings.AppearanceMenu;
+import app.electrical.app.settings.WindowSize;
 import app.electrical.core.storage.PanelStore;
 import java.util.Locale;
 import javafx.beans.property.BooleanProperty;
 import javafx.beans.property.IntegerProperty;
+import javafx.beans.property.ObjectProperty;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
+import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
+import javafx.scene.control.Tooltip;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyCodeCombination;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
@@ -28,6 +34,7 @@ import javafx.stage.Stage;
 import javafx.util.StringConverter;
 import org.kordamp.ikonli.javafx.FontIcon;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignD;
+import org.kordamp.ikonli.materialdesign2.MaterialDesignH;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignV;
 
 /**
@@ -43,6 +50,8 @@ final class MainView extends BorderPane {
     private final Appearance appearance;
     private final IntegerProperty addElementPhases;
     private final BooleanProperty translucent;
+    private final ObjectProperty<WindowSize> addElementSize;
+    private final Documentation documentation;
     private PanelsModel model;
     private Destination destination = Destination.LIST;
     private String editedPanelId = "";
@@ -50,15 +59,31 @@ final class MainView extends BorderPane {
     private Throwable storageFailure;
 
     MainView(Messages messages, Background background, Appearance appearance, IntegerProperty addElementPhases,
-             BooleanProperty translucent) {
+             BooleanProperty translucent, ObjectProperty<WindowSize> addElementSize, Documentation documentation) {
         this.messages = messages;
         this.background = background;
         this.appearance = appearance;
         this.addElementPhases = addElementPhases;
         this.translucent = translucent;
+        this.addElementSize = addElementSize;
+        this.documentation = documentation;
         getStyleClass().add("main-view");
         messages.localeProperty().addListener((o, was, now) -> rebuild());
+        // F1 opens the documentation from every screen
+        KeyCodeCombination help = new KeyCodeCombination(KeyCode.F1);
+        sceneProperty().addListener((o, was, now) -> {
+            if (was != null) {
+                was.getAccelerators().remove(help);
+            }
+            if (now != null) {
+                now.getAccelerators().put(help, this::openHelp);
+            }
+        });
         rebuild();
+    }
+
+    private void openHelp() {
+        documentation.open(messages, getScene() == null ? null : getScene().getWindow());
     }
 
     /** The storage is open: show the panel list. */
@@ -98,7 +123,7 @@ final class MainView extends BorderPane {
             case LIST -> new PanelListScreen(messages, model, this::openEditor);
             case TRASH -> new TrashScreen(messages, model);
             case EDITOR -> new EditorScreen(messages, model, background, editedPanelId,
-                    () -> go(Destination.LIST), appearance.schematicPalette(), addElementPhases, translucent);
+                    () -> go(Destination.LIST), appearance.schematicPalette(), addElementPhases, translucent, addElementSize);
         };
         setCenter(screen.node());
     }
@@ -200,7 +225,11 @@ final class MainView extends BorderPane {
         HBox.setHgrow(spacer, Priority.ALWAYS);
         Label title = new Label(messages.get("app.title"));
         title.getStyleClass().add("title-4");
-        HBox bar = new HBox(12, title, panels, trash, spacer, new AppearanceMenu(messages, appearance), new Label(messages.get("common.language")), language);
+        Button help = new Button(messages.get("common.help"), new FontIcon(MaterialDesignH.HELP_CIRCLE_OUTLINE));
+        help.setId("helpButton");
+        help.setTooltip(new Tooltip(messages.get("common.helpTitle")));
+        help.setOnAction(e -> openHelp());
+        HBox bar = new HBox(12, title, panels, trash, spacer, help, new AppearanceMenu(messages, appearance), new Label(messages.get("common.language")), language);
         bar.setAlignment(Pos.CENTER_LEFT);
         bar.setPadding(new Insets(8, 16, 8, 16));
         bar.getStyleClass().add("nav-bar");

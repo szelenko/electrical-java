@@ -49,4 +49,6 @@ docker run --rm -v "$PWD":/work -w /work python:3.13-slim sh -c \
   "pip install -r docs/requirements.txt && mkdocs build --strict --site-dir /tmp/site"
 ```
 
+Офлайн-копія для програми (`:app:offlineDocs`, також у Docker) описана в розділі [Пакування](packaging.md#офлайн-документація).
+
 `strict` перетворює попередження (биті посилання, відсутні зображення) на помилки. Після пушу в `main`, що зачіпає `docs/**`, `mkdocs.yml` або workflow, GitHub Actions збирає сайт із закріпленими версіями з `docs/requirements.txt` і публікує його на GitHub Pages (`actions/upload-pages-artifact` + `actions/deploy-pages`). У налаштуваннях репозиторію для Pages має бути джерело «GitHub Actions».

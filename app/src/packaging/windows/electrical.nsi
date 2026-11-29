@@ -97,7 +97,8 @@ FunctionEnd
 Section "$(SEC_APP)" SecApp
   SectionIn RO
   SetOutPath "$INSTDIR"
-  ; an update replaces the runtime as a whole, so no file of an older runtime stays behind
+  ; an update replaces the runtime as a whole, so no file of an older runtime stays behind (the offline
+  ; documentation is runtime\docs: it is installed, updated and uninstalled with the runtime)
   RMDir /r "$INSTDIR\runtime"
   File /r "${RUNTIME_DIR}"
   File "/oname=${APP_NAME}.ico" "${ICON_FILE}"

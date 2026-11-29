@@ -31,7 +31,7 @@ public final class ElectricalApp extends Application {
         messages.localeProperty().addListener((o, was, now) -> settings.languageProperty().set(now));
         Appearance appearance = new Appearance(settings.themeProperty());
         MainView view = new MainView(messages, background, appearance, settings.addElementPhasesProperty(),
-                settings.translucentProperty());
+                settings.translucentProperty(), settings.addElementSizeProperty(), new Documentation(getHostServices(), background));
         appearance.attach(view);
         Scene scene = new Scene(view, WIDTH, HEIGHT);
         URL css = ElectricalApp.class.getResource("app.css");

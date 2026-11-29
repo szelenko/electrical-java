@@ -25,6 +25,8 @@ public final class SettingsFile {
     private static final String LANGUAGE = "language";
     private static final String PHASES = "addElement.phases";
     private static final String TRANSLUCENT = "editor.translucent";
+    private static final String ADD_WIDTH = "addElement.width";
+    private static final String ADD_HEIGHT = "addElement.height";
 
     private final Path file;
 
@@ -50,8 +52,9 @@ public final class SettingsFile {
         Locale language = Messages.SUPPORTED.stream()
                 .filter(l -> l.getLanguage().equals(properties.getProperty(LANGUAGE)))
                 .findFirst().orElse(defaults.language());
-        return new AppSettings(new ThemeChoice(mode, palette), language, parseInt(properties.getProperty(PHASES)),
-                Boolean.parseBoolean(properties.getProperty(TRANSLUCENT)));
+        return new AppSettings(new ThemeChoice(mode, palette), language, parseInt(properties.getProperty(PHASES), 1),
+                Boolean.parseBoolean(properties.getProperty(TRANSLUCENT)),
+                new WindowSize(parseInt(properties.getProperty(ADD_WIDTH), 0), parseInt(properties.getProperty(ADD_HEIGHT), 0)));
     }
 
     public void save(AppSettings settings) throws IOException {
@@ -64,6 +67,10 @@ public final class SettingsFile {
         properties.setProperty(LANGUAGE, settings.language().getLanguage());
         properties.setProperty(PHASES, Integer.toString(settings.addElementPhases()));
         properties.setProperty(TRANSLUCENT, Boolean.toString(settings.translucent()));
+        if (settings.addElementSize().isSet()) {
+            properties.setProperty(ADD_WIDTH, Integer.toString(settings.addElementSize().width()));
+            properties.setProperty(ADD_HEIGHT, Integer.toString(settings.addElementSize().height()));
+        }
         Path directory = file.toAbsolutePath().getParent();
         Files.createDirectories(directory);
         removeStaleTempFiles(directory);
@@ -92,11 +99,11 @@ public final class SettingsFile {
         return fallback;
     }
 
-    private static int parseInt(String value) {
+    private static int parseInt(String value, int fallback) {
         try {
-            return value == null ? 1 : Integer.parseInt(value.strip());
+            return value == null ? fallback : Integer.parseInt(value.strip());
         } catch (NumberFormatException e) {
-            return 1;
+            return fallback;
         }
     }
 }

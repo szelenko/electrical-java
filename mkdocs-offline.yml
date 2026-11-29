@@ -1,0 +1,15 @@
+# The offline copy of the documentation, bundled into every distribution and opened from file:// by the Help button.
+# Built by ./gradlew :app:offlineDocs (OFFLINE=true switches on the `offline` plugin of mkdocs.yml). Differences from
+# the GitHub Pages site: plain .html links (no directory URLs), no web font, no site URL, no repository-facts request to api.github.com (partials/source.html override), and the iframe-worker shim
+# (it lets the search worker run from file://) is shipped locally instead of being loaded from unpkg.com.
+INHERIT: mkdocs.yml
+site_url: ""
+use_directory_urls: false
+theme:
+  font: false
+  custom_dir: app/src/packaging/docs/overrides
+# NOTE: the shim's file name must contain "iframe-worker": that is how the `offline` plugin recognises it and skips
+# adding its own unpkg.com URL. :app:offlineDocs also fails the build if the result loads anything remote.
+extra:
+  polyfills:
+    - assets/javascripts/iframe-worker-shim.js

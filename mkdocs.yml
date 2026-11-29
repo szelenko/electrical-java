@@ -71,6 +71,9 @@ plugins:
           nav_translations:
             Користувачам: Users
             Розробникам: Developers
+  # the offline copy (mkdocs-offline.yml, environment OFFLINE=true) inlines the search index so it works from file://
+  - offline:
+      enabled: !ENV [OFFLINE, false]
 
 nav:
   - index.md

@@ -48,6 +48,10 @@ sudo apt install ./electrical_<version>_amd64.deb
 
 The application appears in the application menu (group "Office", package `electrical`). Uninstall: `sudo apt remove electrical`; the data folder in your home directory is left alone.
 
+## Documentation
+
+Every installation carries an offline copy of this documentation (the **Help** button in the top bar or `F1`), opened in your browser from the installation folder; it needs no network (on Linux it is copied to `~/Electrical/docs/<version>/` first, so that any browser can read it; the folder can be deleted). See [Appearance, language, settings](settings.md#help-documentation).
+
 ## Where the data is
 
 One `<panel id>.json` file per panel in the data folder:

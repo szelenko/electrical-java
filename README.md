@@ -48,11 +48,15 @@ docker run --rm -v "$PWD":/work -w /work python:3.13-slim sh -c \
   "pip install -r docs/requirements.txt && mkdocs build --strict --site-dir /tmp/site"
 ```
 
+An offline copy of the site (`mkdocs-offline.yml`, works from `file://`, no network) is built by `./gradlew :app:offlineDocs`
+into `app/build/offline-docs` (Docker; not part of `check`). It is bundled as `docs/` into the runtime image of every
+distribution (`java.home/docs`) and opened in the system browser by the **Help** button (F1) of the application (on Linux from a copy in `~/Electrical/docs/<version>/`).
+
 ## Application notes
 
 Plain JavaFX with AtlantaFX and Ikonli (`mdi2`); texts are in
 `app/src/main/resources/app/electrical/app/i18n/messages_{uk,en}.properties` (`uk` is the reference).
-Theme, language and the add-element phase mode are stored in `settings.properties` in the data directory. Panel
+Theme, language, the add-element phase mode and the add-element dialog size are stored in `settings.properties` in the data directory. Panel
 import/export uses the own file format (not exchangeable with the web edition); the PDF export draws the saved
 panel with Apache PDFBox from the same drawing primitives as the screen (`core.geometry`), with embedded Noto fonts
 (licences: `app/src/main/resources/app/electrical/app/export/fonts/OFL.txt`). Details are on the site above.

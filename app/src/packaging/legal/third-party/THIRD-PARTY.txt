@@ -15,6 +15,14 @@ Ikonli (core, javafx, Material Design      12.4.0    Apache-2.0           ikonli
 Icons 2 pack)
 Noto Sans, Noto Sans Math (subset),        -         SIL OFL 1.1          noto-fonts-OFL.txt
 Noto Sans Symbols 2 (subset)
+Offline documentation (docs/ of the runtime; MkDocs build output):
+Material for MkDocs (scripts, styles)      9.5.50    MIT                  mkdocs-material-LICENSE.txt
+lunr.js (search worker)                    -         MIT                  lunr-LICENSE.txt
+escape-html (in the Material script)       -         MIT                  escape-html-LICENSE.txt
+iframe-worker (shim)                       1.0.4     MIT                  iframe-worker-LICENSE.txt
+Font Awesome Free icons (embedded SVG)     6.7.2     CC BY 4.0            fontawesome-NOTICE.txt
+Material Design Icons (CSS masks)          -         Apache-2.0           ikonli-Apache-2.0-LICENSE.txt
+
 OpenJDK runtime (jlink image)              25        GPLv2 + Classpath    "legal" directory of the runtime
                                                      Exception
 
