@@ -111,7 +111,6 @@ final class CanvasGestures {
             view.hover(null, 0, 0);
             view.hideTooltip();
         });
-        view.addEventHandler(MouseEvent.MOUSE_CLICKED, this::clicked);
         view.addEventHandler(ScrollEvent.SCROLL, this::scrolled);
     }
 
@@ -142,6 +141,10 @@ final class CanvasGestures {
         view.hideTooltip();
         Target target = view.targetOf(e);
         Pt u = units(e);
+        if (isSecondClick(e) && doubleClicked(target, u)) {
+            gesture = null;
+            return;
+        }
         if (model.drawingProperty().get() != null && !(target instanceof Target.Terminal)
                 && !(target instanceof Target.Background)) {
             addDrawnBend(u);
@@ -595,30 +598,42 @@ final class CanvasGestures {
 
     // ---- double click, wheel ----
 
-    private void clicked(MouseEvent e) {
-        if (e.getButton() != MouseButton.PRIMARY || e.getClickCount() != 2 || model.readOnly()
-                || model.drawingProperty().get() != null) {
-            return;
+    /**
+     * The second press of a double click. It is handled on the press, not on MOUSE_CLICKED: JavaFX delivers no click to
+     * a pressed node that was removed from the scene before the release, and the hit and handle nodes are rebuilt when
+     * the selection changes or a gesture ends.
+     */
+    private static boolean isSecondClick(MouseEvent e) {
+        return e.getClickCount() >= 2 && e.getClickCount() % 2 == 0;
+    }
+
+    /** Removes the bend or adds one on the wire under a double click; false when the target is neither. */
+    private boolean doubleClicked(Target target, Pt u) {
+        if (model.readOnly() || model.drawingProperty().get() != null) {
+            return false;
         }
-        Target target = view.targetOf(e);
         if (target instanceof Target.Bend bend) {
             model.run(WireCommands.removeBend(bend.wireId(), bend.index()), "editor.history.removeBend");
-        } else if (target instanceof Target.Item item && item.ref().kind() == ItemRef.Kind.WIRE) {
-            Pt u = units(e);
-            Layout l = layout();
-            for (Wire wire : content().wires()) {
-                if (!wire.id().equals(item.ref().id())) {
-                    continue;
-                }
-                Optional<Pt> a = Terminals.endpointPoint(l, wire.start());
-                Optional<Pt> b = Terminals.endpointPoint(l, wire.end());
-                if (a.isEmpty() || b.isEmpty()) {
-                    return;
-                }
-                int segment = Routes.nearestSegment(new Routes.WirePath(a.get(), b.get(), Routes.bendPoints(wire)), u);
-                model.run(WireCommands.insertBend(wire.id(), segment, u), "editor.history.insertBend");
-            }
+            return true;
         }
+        if (!(target instanceof Target.Item item) || item.ref().kind() != ItemRef.Kind.WIRE) {
+            return false;
+        }
+        Layout l = layout();
+        for (Wire wire : content().wires()) {
+            if (!wire.id().equals(item.ref().id())) {
+                continue;
+            }
+            Optional<Pt> a = Terminals.endpointPoint(l, wire.start());
+            Optional<Pt> b = Terminals.endpointPoint(l, wire.end());
+            if (a.isEmpty() || b.isEmpty()) {
+                return true;
+            }
+            int segment = Routes.nearestSegment(new Routes.WirePath(a.get(), b.get(), Routes.bendPoints(wire)), u);
+            model.run(WireCommands.insertBend(wire.id(), segment, u), "editor.history.insertBend");
+            return true;
+        }
+        return false;
     }
 
     private void scrolled(ScrollEvent e) {

@@ -127,6 +127,13 @@ jlink {
 // their own libjpeg, lcms, harfbuzz, freetype) and the Gluon JavaFX jmods.
 // ---------------------------------------------------------------------------------------------------------------------
 
+/** Deletes [dir] even when it holds read-only files or directories (the legal files of the jmods are 0444). */
+fun forceDelete(dir: File) {
+    if (!dir.exists()) return
+    dir.walkTopDown().forEach { it.setWritable(true) }
+    dir.deleteRecursively()
+}
+
 fun sha256Hex(digest: MessageDigest) = digest.digest().joinToString("") { "%02x".format(it) }
 
 /** Registers a task that downloads [source] to [target] unless it is already there with the pinned [checksum]. */
@@ -262,7 +269,9 @@ fun registerCrossRuntime(taskName: String, platform: String, jdkArchive: String,
     inputs.property("jmodsVersion", temurinJmodsVersion)
     outputs.dir(output)
     doFirst {
-        delete(jmodsRoot, appModules, output)
+        forceDelete(jmodsRoot.get().asFile)
+        forceDelete(appModules.get().asFile)
+        forceDelete(output.get().asFile)
         copy {
             from(jdkTree(downloads.get().file(jdkArchive).asFile))
             into(jmodsRoot.get().dir("jdk"))
@@ -288,7 +297,8 @@ fun registerCrossRuntime(taskName: String, platform: String, jdkArchive: String,
             from(legal)
             into(output.get().dir("legal"))
         }
-        delete(jmodsRoot, appModules)
+        forceDelete(jmodsRoot.get().asFile)
+        forceDelete(appModules.get().asFile)
     }
 }
 
@@ -378,6 +388,8 @@ val appDirTask = tasks.register<Sync>("appDir") {
     dependsOn(linuxRuntime)
     into(appDir)
     inputs.property("launchArgs", moduleLaunchArgs)
+    // the copied runtime keeps the read-only mode of the jmods' files: clear the old AppDir first so it can be rewritten
+    doFirst { forceDelete(appDir.get().asFile) }
     from(linuxRuntimeDir) { into("runtime") }
     from(packagingSources.dir("linux")) {
         include("AppRun")
@@ -421,5 +433,8 @@ tasks.register("dist") {
             from(layout.buildDirectory.dir("jpackage")) { include("electrical_${appVersion}_*.deb") }
             into(distDir)
         }
+        // old versions and the checksum list of an earlier build do not belong next to the new files
+        distDir.get().asFile.listFiles()?.filter { it.isFile && (it.name == "SHA256SUMS.txt" || !it.name.contains(appVersion)) }
+                ?.forEach { it.delete() }
     }
 }

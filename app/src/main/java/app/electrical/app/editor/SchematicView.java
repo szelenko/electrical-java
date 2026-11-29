@@ -242,11 +242,16 @@ public final class SchematicView extends Region {
 
     /** Shows the committed state again after a gesture (or a failed drop). */
     void endPreview() {
+        // a press-release without a drag shows nothing new: the hit and handle nodes must stay the same objects, or
+        // JavaFX drops the MOUSE_CLICKED of a pressed node that was replaced meanwhile
+        boolean changed = previewing || gestureActive;
         previewing = false;
         gestureActive = false;
         hint.set(null);
         ghost.setVisible(false);
-        show(committed.drawing(), committed.content());
+        if (changed) {
+            show(committed.drawing(), committed.content());
+        }
     }
 
     /** Shows a preview of {@code content} (gesture): hits and handles stay as they were. */
