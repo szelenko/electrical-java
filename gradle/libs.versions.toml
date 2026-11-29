@@ -12,6 +12,20 @@ monocle = "21.0.2"
 hamcrest = "2.1"
 pdfbox = "3.0.8"
 
+# Packaging tools downloaded by :app:windowsRuntime / :app:appImage (cached in app/build/downloads, SHA-256 verified).
+# The Temurin jmods must be exactly the host JDK's version (25.0.5.1+2) for the cross-jlink (checked by the build).
+temurin-jmods-version = "25.0.5.1+2"
+temurin-jmods-linux-sha256 = "dc3ddb2debedd571473622a77e847dc6627959e7031f0a8ff17ad88b8f4f7f20"
+javafx-jmods-linux-sha256 = "323ceb45b938485f6921d7c31c994cc649adb1f75b16192580ff84a3119694ba"
+temurin-jmods-windows-sha256 = "27262773630249d4173336a35dd8c10636f18a167a648b1dede6380c07d0f39e"
+javafx-jmods-windows-sha256 = "5c2a69a7ab42da347b0e8bb244a819e94af75d9f21ae4d129695a3ebc81e3979"
+appimagetool-version = "1.9.1"
+appimagetool-sha256 = "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0"
+appimage-runtime-version = "20251108"
+appimage-runtime-sha256 = "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d"
+# base of the local packaging image (app/src/packaging/docker/Dockerfile: nsis + file), pinned by digest
+packaging-image = "debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0"
+
 [libraries]
 jackson-databind = { module = "com.fasterxml.jackson.core:jackson-databind", version.ref = "jackson" }
 atlantafx-base = { module = "io.github.mkpaz:atlantafx-base", version.ref = "atlantafx" }

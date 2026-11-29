@@ -1,0 +1,4 @@
+#!/bin/sh
+# AppImage entry point: starts the bundled jlink runtime (Temurin-based; no system Java needed)
+HERE="$(dirname "$(readlink -f "$0")")"
+exec "$HERE/runtime/bin/java" @LAUNCH_ARGS@ "$@"

@@ -113,6 +113,55 @@ The installer type follows the host OS (`app/build.gradle.kts`, `jpackage` block
 - macOS: `.dmg` - configured, not built here; make an `.icns` with `iconutil` from the PNGs on the Mac and
   add `--icon` to the block.
 
+### Distribution from a Linux host (`:app:dist`)
+
+```bash
+./gradlew :app:dist              # everything below, plus the current-version .deb copied into app/build/dist
+./gradlew :app:appImage          # app/build/dist/Electrical-<version>-x86_64.AppImage
+./gradlew :app:windowsInstaller  # app/build/dist/Electrical-Setup-<version>.exe
+./gradlew :app:windowsRuntime    # only the cross-linked Windows runtime -> app/build/windows/runtime
+./gradlew :app:linuxRuntime      # only the cross-linked Linux runtime of the AppImage -> app/build/linux/runtime
+```
+
+Needs **network** (first run; downloads are streamed to `.part`, hashed, compared with the pinned SHA-256 and only
+then moved into `app/build/downloads`; a mismatch deletes the partial file) and a **running Docker daemon**
+(`sudo systemctl start docker`). `makensis` and `appimagetool` run in throwaway containers of a small local image
+(`app/src/packaging/docker/Dockerfile`: the pinned Debian base `packaging-image` + `nsis` + `file`; built once by
+`:app:packagingDockerImage` and tagged `electrical-packaging:<hash of Dockerfile and base>`). The containers have no
+network, run as the invoking user, see the project read-only and can write only `app/build/dist`. Nothing else is
+installed on the host besides JDK 25. All pins (versions, checksums, image digest) live in `gradle/libs.versions.toml`.
+
+Both cross-linked runtimes (`windowsRuntime`, `linuxRuntime`) are made by the host's `jlink` from the Eclipse Temurin
+**jmods** of the target platform plus the Gluon JavaFX jmods, with the same module set as the Linux jlink image
+(`app.electrical.app`, `jdk.unsupported`, `java.sql`, `jdk.jfr`), the same jlink options and the same legal files.
+The jmods must be exactly the host JDK's version (currently 25.0.5.1+2): the build fails early, before downloading,
+with a message when the host JDK differs; update `temurin-jmods-*` together with the host JDK.
+
+- **Windows.** `windowsInstaller` packs the runtime with NSIS (`app/src/packaging/windows/electrical.nsi`):
+  per-user install (no administrator rights) into `%LOCALAPPDATA%\Programs\Electrical` (an update goes to the
+  installed folder), Start menu entry, optional desktop shortcut (both start `runtime\bin\javaw.exe` with the module
+  launch arguments and the icon), uninstaller listed in "Apps" (HKCU, with the estimated size), licence page with the
+  third-party notices, Ukrainian and English installer (chosen by the OS language). 32-bit Windows is refused with a
+  message; installing or uninstalling while Electrical runs (jvm.dll is locked) asks to close it (Retry / Cancel).
+  The user's panels in `%APPDATA%\Electrical` are never removed by the uninstaller.
+  **The installer is not signed**: Windows SmartScreen shows "Windows protected your PC" - choose "More info" and
+  "Run anyway". Signing needs a code-signing certificate and is not set up.
+- **AppImage.** Portable across Linux distributions: its runtime is built from the Temurin **Linux** jmods (which
+  bundle libjpeg, lcms, freetype and harfbuzz), not from the build host's distribution JDK. `appDir` assembles
+  `runtime/`, `AppRun` (a shell script that execs `runtime/bin/java` with the module launch arguments), the desktop
+  entry (`StartupWMClass=app.electrical.app.ElectricalApp`, the JavaFX default WM_CLASS) and the icon;
+  `appimagetool` (pinned release and runtime file) squashes it. Minimum requirements of the target machine: x86-64,
+  glibc 2.17 or newer (the highest symbol version the runtime needs), an X11 or XWayland session and the GTK 3 stack
+  that JavaFX loads (`libgtk-3`, `libgdk-3`, `libX11`, `libXtst`, `libXxf86vm`, `libGL`, `libasound`, `libfontconfig`,
+  `libfreetype`, pango, cairo, atk, glib) - present on any desktop distribution; FUSE 2 to run the AppImage directly
+  (or `./Electrical-<version>-x86_64.AppImage --appimage-extract-and-run`).
+
+How to test: run the AppImage on Linux (it must open the window; panels are stored in
+`~/.local/share/electrical`, or set `-Delectrical.data.dir` via `JAVA_TOOL_OPTIONS`); on Linux check the Windows
+output structurally (`app/build/windows/runtime/release`, `bin/javaw.exe`; `7z l` of the setup lists its files);
+real behaviour of the setup (install, shortcuts, uninstall, running-app guard, SmartScreen) must be tried on a
+Windows machine - it is not exercised on the Linux build host.
+
 ## Requirements
 
 - JDK 25 on the development machine (only for development; the Gradle Wrapper downloads Gradle).
@@ -130,6 +179,7 @@ Run from this directory:
 ./gradlew :app:jlink                     # self-contained runtime image -> app/build/image
 ./gradlew :app:jpackageImage             # app image with launcher -> app/build/jpackage
 ./gradlew :app:jpackage                  # native installer (needs the platform's packaging tools)
+./gradlew :app:dist                      # .deb + AppImage + Windows setup -> app/build/dist
 ```
 
 ## Layout

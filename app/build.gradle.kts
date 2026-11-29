@@ -1,3 +1,8 @@
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.DigestInputStream
+import java.security.MessageDigest
+
 plugins {
     application
     alias(libs.plugins.javafx)
@@ -36,6 +41,11 @@ application {
 // JavaFX loads native libraries; Java 25 warns unless native access is enabled for the module
 val nativeAccess = "--enable-native-access=javafx.graphics"
 
+// JVM options of every launcher: the jlink launcher script, the Windows shortcuts and the AppImage AppRun
+// (the heap limit is half of the memory, the default is a quarter: the undo history of a big panel is large)
+val jvmOptions = listOf(nativeAccess, "-XX:MaxRAMPercentage=50")
+val jlinkOptions = listOf("--strip-debug", "--no-header-files", "--no-man-pages", "--compress", "zip-6")
+
 // PDFBox 3 uses sun.misc.Unsafe to unmap its files: jdk.unsupported must be present (resolved in the image by the
 // merged module below, added by hand when the application runs from Gradle)
 val unsupportedModule = "jdk.unsupported"
@@ -68,15 +78,14 @@ tasks.named("jlink") {
 }
 
 jlink {
-    options = listOf("--strip-debug", "--no-header-files", "--no-man-pages", "--compress", "zip-6")
+    options = jlinkOptions
     mergedModule {
         additive = true
         requires(unsupportedModule)
     }
     launcher {
         name = "electrical"
-        // the heap limit is half of the memory (the default is a quarter): the undo history of a big panel is large
-        jvmArgs = listOf(nativeAccess, "-XX:MaxRAMPercentage=50")
+        jvmArgs = jvmOptions
     }
     jpackage {
         imageName = "Electrical"
@@ -104,6 +113,313 @@ jlink {
                 installerType = "dmg"
                 installerOptions = listOf("--mac-package-name", "Electrical")
             }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Distribution beyond the host's own jpackage output (Linux host): a portable Linux AppImage and a Windows setup.exe.
+// Needs network (downloads are SHA-256 verified and cached in build/downloads) and a running Docker daemon: makensis and
+// appimagetool run in throwaway containers (no network, the invoking user, project mounted read-only) of a small local
+// image built once from src/packaging/docker/Dockerfile. jpackage cannot target Windows from Linux, and the host JDK
+// (Ubuntu) is linked against system libraries that older distributions lack, so BOTH the Windows and the AppImage
+// runtimes are cross-linked by the host's jlink from the Eclipse Temurin jmods of the target platform (which bundle
+// their own libjpeg, lcms, harfbuzz, freetype) and the Gluon JavaFX jmods.
+// ---------------------------------------------------------------------------------------------------------------------
+
+fun sha256Hex(digest: MessageDigest) = digest.digest().joinToString("") { "%02x".format(it) }
+
+/** Registers a task that downloads [source] to [target] unless it is already there with the pinned [checksum]. */
+fun registerDownload(taskName: String, taskDescription: String, source: String, checksum: Provider<String>,
+                     target: Provider<RegularFile>) = tasks.register(taskName) {
+    description = taskDescription
+    inputs.property("url", source)
+    inputs.property("sha256", checksum)
+    outputs.file(target)
+    doLast {
+        val file = target.get().asFile
+        fun digestOf(f: File): String {
+            val digest = MessageDigest.getInstance("SHA-256")
+            f.inputStream().use { input ->
+                val buffer = ByteArray(65536)
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    digest.update(buffer, 0, n)
+                }
+            }
+            return sha256Hex(digest)
+        }
+        if (file.exists() && digestOf(file) == checksum.get()) return@doLast
+        file.parentFile.mkdirs()
+        val temp = File(file.parentFile, file.name + ".part")
+        val digest = MessageDigest.getInstance("SHA-256")
+        val connection = uri(source).toURL().openConnection()
+        connection.connectTimeout = 30_000
+        connection.readTimeout = 60_000
+        DigestInputStream(connection.getInputStream(), digest).use { input -> temp.outputStream().use { input.copyTo(it) } }
+        val actual = sha256Hex(digest)
+        if (actual != checksum.get()) {
+            temp.delete()
+            throw GradleException("SHA-256 mismatch for $source: expected ${checksum.get()} but got $actual; check the pinned checksum")
+        }
+        Files.move(temp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+    }
+}
+
+val appVersion = project.version.toString()
+val downloads = layout.buildDirectory.dir("downloads")
+val distDir = layout.buildDirectory.dir("dist")
+val packagingImage = libs.versions.packaging.image.get()
+val packagingSources = layout.projectDirectory.dir("src/packaging")
+val moduleLaunchArgs = (jvmOptions + listOf("-m", "app.electrical.app/app.electrical.app.ElectricalApp")).joinToString(" ")
+
+// --- Docker image for makensis / appimagetool ------------------------------------------------------------------------
+
+val dockerfile = packagingSources.file("docker/Dockerfile")
+val packagingImageTag = provider {
+    val digest = MessageDigest.getInstance("SHA-256")
+    digest.update(dockerfile.asFile.readBytes())
+    digest.update(packagingImage.toByteArray())
+    "electrical-packaging:" + sha256Hex(digest).take(12)
+}
+
+val packagingDockerImage = tasks.register("packagingDockerImage") {
+    description = "Builds the local packaging image (nsis + file on the pinned Debian base) unless its tag already exists"
+    inputs.file(dockerfile)
+    inputs.property("base", packagingImage)
+    doLast {
+        val tag = packagingImageTag.get()
+        val exists = ProcessBuilder("docker", "image", "inspect", tag).redirectErrorStream(true)
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD).start().waitFor() == 0
+        if (exists) return@doLast
+        val build = ProcessBuilder("docker", "build", "--build-arg", "BASE=$packagingImage", "-t", tag,
+                "-f", dockerfile.asFile.path, dockerfile.asFile.parent).redirectErrorStream(true)
+                .redirectOutput(ProcessBuilder.Redirect.INHERIT).start().waitFor()
+        check(build == 0) { "docker build of $tag failed (is the Docker daemon running? sudo systemctl start docker)" }
+    }
+}
+
+/** Declares what the packaging container contributes to the up-to-date check of [task]. */
+fun packagingInputs(task: Task) {
+    task.dependsOn(packagingDockerImage)
+    task.inputs.file(dockerfile)
+    task.inputs.property("packagingImage", packagingImage)
+}
+
+/**
+ * Runs [script] (a POSIX shell script; arguments are "$@") in a throwaway container: no network, as the invoking
+ * user, the project at /app read-only, the downloads at /downloads read-only and only [distDir] writable (/out).
+ */
+fun Project.dockerRun(script: String, args: List<String>): List<String> {
+    fun id(option: String) = providers.exec { commandLine("id", option) }.standardOutput.asText.get().trim()
+    return listOf("docker", "run", "--rm", "--network", "none", "-u", "${id("-u")}:${id("-g")}", "-e", "HOME=/tmp",
+            "-v", "${projectDir.absolutePath}:/app:ro", "-v", "${downloads.get().asFile.absolutePath}:/downloads:ro",
+            "-v", "${distDir.get().asFile.absolutePath}:/out", "-w", "/app", packagingImageTag.get(),
+            "sh", "-ec", script, "sh") + args
+}
+
+// --- Cross-linked runtimes (Windows and Linux) -------------------------------------------------------------------------
+
+val temurinJmodsVersion = libs.versions.temurin.jmods.version.get()
+// the modules of the Linux jlink image: the application, jdk.unsupported (PDFBox) and what the image resolves through
+// "requires static" (java.sql, which brings java.transaction.xa, and jdk.jfr)
+val crossModules = listOf("app.electrical.app", unsupportedModule, "java.sql", "jdk.jfr")
+
+val checkHostJlink = tasks.register("checkHostJlink") {
+    description = "Fails early when the host JDK's jlink is not exactly the version of the pinned Temurin jmods"
+    val runtimeVersion = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+            .map { it.metadata.javaRuntimeVersion }
+    inputs.property("hostVersion", runtimeVersion)
+    inputs.property("jmodsVersion", temurinJmodsVersion)
+    doLast {
+        val host = runtimeVersion.get()
+        if (host != temurinJmodsVersion && !host.startsWith("$temurinJmodsVersion-"))
+            throw GradleException("The host JDK is $host but the pinned Temurin jmods are $temurinJmodsVersion: jlink needs " +
+                    "jmods of exactly the host's version. Update temurin-jmods-version and the two temurin-jmods-*-sha256 " +
+                    "pins in gradle/libs.versions.toml (or install the matching JDK).")
+    }
+}
+
+/** Cross-links a runtime image of another platform with the host's jlink from that platform's JDK and JavaFX jmods. */
+fun registerCrossRuntime(taskName: String, platform: String, jdkArchive: String, jdkTree: (File) -> FileTree, javafxArchive: String,
+                         output: Provider<Directory>, downloadTasks: List<TaskProvider<Task>>) = tasks.register<Exec>(taskName) {
+    group = "distribution"
+    description = "Cross-links the $platform x64 runtime image (jlink of the host JDK + $platform JDK and JavaFX jmods)"
+    // prepareModulesDir builds the modular application jars and the merged PDFBox module in build/jlinkbase/jlinkjars
+    dependsOn("prepareModulesDir", checkHostJlink)
+    dependsOn(downloadTasks)
+    val jmodsRoot = layout.buildDirectory.dir("$platform/jmods")
+    val appModules = layout.buildDirectory.dir("$platform/modules")
+    val jlinkTool = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+            .map { it.metadata.installationPath.file("bin/jlink").asFile.absolutePath }
+    val legal = layout.projectDirectory.dir("src/packaging/legal")
+    inputs.files(downloads.map { it.file(jdkArchive) }, downloads.map { it.file(javafxArchive) })
+    inputs.dir(layout.buildDirectory.dir("jlinkbase/jlinkjars"))
+    inputs.dir(legal)
+    inputs.property("modules", crossModules)
+    inputs.property("jlinkOptions", jlinkOptions)
+    inputs.property("jmodsVersion", temurinJmodsVersion)
+    outputs.dir(output)
+    doFirst {
+        delete(jmodsRoot, appModules, output)
+        copy {
+            from(jdkTree(downloads.get().file(jdkArchive).asFile))
+            into(jmodsRoot.get().dir("jdk"))
+        }
+        copy {
+            from(zipTree(downloads.get().file(javafxArchive)))
+            into(jmodsRoot.get().dir("javafx"))
+        }
+        // the application and its libraries, without the JavaFX jars of the host (this platform's JavaFX comes from its jmods)
+        copy {
+            from(layout.buildDirectory.dir("jlinkbase/jlinkjars"))
+            exclude("javafx-*")
+            into(appModules)
+        }
+        // each archive holds one directory (jdk-<version>-jmods, javafx-jmods-<version>) with the .jmod files
+        val modulePath = listOf(jmodsRoot.get().dir("jdk"), jmodsRoot.get().dir("javafx"))
+                .map { root -> root.asFile.listFiles { f -> f.isDirectory }.single().absolutePath } + appModules.get().asFile.absolutePath
+        commandLine(listOf(jlinkTool.get(), "--module-path", modulePath.joinToString(File.pathSeparator),
+                "--add-modules", crossModules.joinToString(",")) + jlinkOptions + listOf("--output", output.get().asFile.absolutePath))
+    }
+    doLast {
+        copy {
+            from(legal)
+            into(output.get().dir("legal"))
+        }
+        delete(jmodsRoot, appModules)
+    }
+}
+
+val jmodsBuild = temurinJmodsVersion.replace('+', '_')
+fun jdkJmodsUrl(file: String) = "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-${temurinJmodsVersion.replace("+", "%2B")}/$file"
+fun javafxJmodsUrl(file: String) = "https://download2.gluonhq.com/openjfx/$javafxVersion/$file"
+
+// --- Windows ---------------------------------------------------------------------------------------------------------
+
+val windowsJdkFile = "OpenJDK25U-jmods_x64_windows_hotspot_$jmodsBuild.zip"
+val windowsJavafxFile = "openjfx-${javafxVersion}_windows-x64_bin-jmods.zip"
+
+val downloadWindowsJdkJmods = registerDownload("downloadWindowsJdkJmods", "Downloads the Eclipse Temurin Windows x64 jmods (same version as the host JDK)",
+        jdkJmodsUrl(windowsJdkFile), libs.versions.temurin.jmods.windows.sha256, downloads.map { it.file(windowsJdkFile) })
+downloadWindowsJdkJmods { dependsOn(checkHostJlink) }
+
+val downloadWindowsJavafxJmods = registerDownload("downloadWindowsJavafxJmods", "Downloads the JavaFX Windows x64 jmods (Gluon)",
+        javafxJmodsUrl(windowsJavafxFile), libs.versions.javafx.jmods.windows.sha256, downloads.map { it.file(windowsJavafxFile) })
+
+val windowsRuntimeDir = layout.buildDirectory.dir("windows/runtime")
+val windowsRuntime = registerCrossRuntime("windowsRuntime", "windows", windowsJdkFile, { zipTree(it) }, windowsJavafxFile,
+        windowsRuntimeDir, listOf(downloadWindowsJdkJmods, downloadWindowsJavafxJmods))
+
+/** A four-part numeric version for the Windows version resource: qualifiers are stripped, missing parts are 0. */
+fun fileVersion(version: String): String {
+    val numbers = version.substringBefore('-').substringBefore('+').split('.').map { it.takeWhile(Char::isDigit).ifEmpty { "0" } }
+    return (numbers.take(4) + List(maxOf(0, 4 - numbers.size)) { "0" }).joinToString(".")
+}
+
+val windowsInstaller = tasks.register<Exec>("windowsInstaller") {
+    group = "distribution"
+    description = "Builds the Windows per-user setup (NSIS in a Docker container) -> build/dist/Electrical-Setup-<version>.exe"
+    dependsOn(windowsRuntime)
+    packagingInputs(this)
+    val setup = distDir.map { it.file("Electrical-Setup-$appVersion.exe") }
+    inputs.dir(windowsRuntimeDir)
+    inputs.dir(packagingSources.dir("windows"))
+    inputs.dir(packagingSources.dir("icons"))
+    inputs.property("version", appVersion)
+    inputs.property("launchArgs", moduleLaunchArgs)
+    outputs.file(setup)
+    doFirst {
+        delete(setup)
+        distDir.get().asFile.mkdirs()
+        commandLine(project.dockerRun("makensis -V2 -INPUTCHARSET UTF8 \"$@\" /app/src/packaging/windows/electrical.nsi", listOf(
+                "-DVERSION=$appVersion",
+                "-DVI_VERSION=${fileVersion(appVersion)}",
+                "-DOUT_FILE=/out/${setup.get().asFile.name}",
+                "-DRUNTIME_DIR=/app/build/windows/runtime",
+                "-DICON_FILE=/app/src/packaging/icons/electrical.ico",
+                "-DLICENSE_FILE=/app/build/windows/runtime/legal/third-party/THIRD-PARTY.txt",
+                "-DLAUNCH_ARGS=$moduleLaunchArgs")))
+    }
+}
+
+// --- Linux AppImage ----------------------------------------------------------------------------------------------------
+
+val linuxJdkFile = "OpenJDK25U-jmods_x64_linux_hotspot_$jmodsBuild.tar.gz"
+val linuxJavafxFile = "openjfx-${javafxVersion}_linux-x64_bin-jmods.zip"
+
+val downloadLinuxJdkJmods = registerDownload("downloadLinuxJdkJmods", "Downloads the Eclipse Temurin Linux x64 jmods (same version as the host JDK)",
+        jdkJmodsUrl(linuxJdkFile), libs.versions.temurin.jmods.linux.sha256, downloads.map { it.file(linuxJdkFile) })
+downloadLinuxJdkJmods { dependsOn(checkHostJlink) }
+
+val downloadLinuxJavafxJmods = registerDownload("downloadLinuxJavafxJmods", "Downloads the JavaFX Linux x64 jmods (Gluon)",
+        javafxJmodsUrl(linuxJavafxFile), libs.versions.javafx.jmods.linux.sha256, downloads.map { it.file(linuxJavafxFile) })
+
+val linuxRuntimeDir = layout.buildDirectory.dir("linux/runtime")
+val linuxRuntime = registerCrossRuntime("linuxRuntime", "linux", linuxJdkFile, { tarTree(resources.gzip(it)) }, linuxJavafxFile,
+        linuxRuntimeDir, listOf(downloadLinuxJdkJmods, downloadLinuxJavafxJmods))
+
+val appimagetoolFile = "appimagetool-x86_64.AppImage"
+val appimageRuntimeFile = "runtime-x86_64"
+
+val downloadAppimagetool = registerDownload("downloadAppimagetool", "Downloads appimagetool",
+        "https://github.com/AppImage/appimagetool/releases/download/${libs.versions.appimagetool.version.get()}/$appimagetoolFile",
+        libs.versions.appimagetool.sha256, downloads.map { it.file(appimagetoolFile) })
+
+val downloadAppimageRuntime = registerDownload("downloadAppimageRuntime", "Downloads the AppImage type 2 runtime (pinned, so appimagetool needs no network of its own)",
+        "https://github.com/AppImage/type2-runtime/releases/download/${libs.versions.appimage.runtime.version.get()}/$appimageRuntimeFile",
+        libs.versions.appimage.runtime.sha256, downloads.map { it.file(appimageRuntimeFile) })
+
+val appDir = layout.buildDirectory.dir("appimage/AppDir")
+
+val appDirTask = tasks.register<Sync>("appDir") {
+    description = "Assembles the AppDir: the Linux runtime, AppRun (starts runtime/bin/java), the desktop entry and the icon"
+    dependsOn(linuxRuntime)
+    into(appDir)
+    inputs.property("launchArgs", moduleLaunchArgs)
+    from(linuxRuntimeDir) { into("runtime") }
+    from(packagingSources.dir("linux")) {
+        include("AppRun")
+        filter { it.replace("@LAUNCH_ARGS@", moduleLaunchArgs) }
+        filePermissions { unix("rwxr-xr-x") }
+    }
+    from(packagingSources.dir("linux")) { include("electrical.desktop") }
+    from(packagingSources.file("icons/electrical-256.png")) { rename { "electrical.png" } }
+    from(packagingSources.file("icons/electrical-256.png")) { rename { ".DirIcon" } }
+}
+
+val appImage = tasks.register<Exec>("appImage") {
+    group = "distribution"
+    description = "Builds the Linux AppImage (appimagetool in a Docker container) -> build/dist/Electrical-<version>-x86_64.AppImage"
+    dependsOn(appDirTask, downloadAppimagetool, downloadAppimageRuntime)
+    packagingInputs(this)
+    val image = distDir.map { it.file("Electrical-$appVersion-x86_64.AppImage") }
+    inputs.dir(appDir)
+    inputs.files(downloads.map { it.file(appimagetoolFile) }, downloads.map { it.file(appimageRuntimeFile) })
+    outputs.file(image)
+    doFirst {
+        delete(image)
+        distDir.get().asFile.mkdirs()
+        val script = """
+            cp /downloads/$appimagetoolFile /tmp/appimagetool
+            chmod +x /tmp/appimagetool
+            /tmp/appimagetool --appimage-extract-and-run --runtime-file /downloads/$appimageRuntimeFile "$@"
+        """.trimIndent()
+        commandLine(project.dockerRun(script, listOf("/app/build/appimage/AppDir", "/out/${image.get().asFile.name}")))
+    }
+}
+
+// --- Everything ----------------------------------------------------------------------------------------------------
+
+tasks.register("dist") {
+    group = "distribution"
+    description = "Builds the .deb, the AppImage and the Windows setup into build/dist"
+    dependsOn("jpackage", appImage, windowsInstaller)
+    doLast {
+        copy {
+            from(layout.buildDirectory.dir("jpackage")) { include("electrical_${appVersion}_*.deb") }
+            into(distDir)
         }
     }
 }

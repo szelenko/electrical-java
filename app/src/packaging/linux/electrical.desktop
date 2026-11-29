@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Electrical
+GenericName=Electrical panel builder
+Comment=Electrical panel builder (offline)
+Comment[uk]=Конструктор електричних щитів (офлайн)
+Exec=AppRun
+Icon=electrical
+StartupWMClass=app.electrical.app.ElectricalApp
+Terminal=false
+Categories=Office;
