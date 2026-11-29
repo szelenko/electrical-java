@@ -1,9 +1,9 @@
 package app.electrical.app.editor;
 
-import app.electrical.app.i18n.Messages;
 import app.electrical.core.model.InputCable;
 import app.electrical.core.model.OutputCable;
 import app.electrical.core.model.PanelContent;
+import app.electrical.core.summary.Translate;
 import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.Map;
@@ -23,7 +23,7 @@ final class CableTooltips {
     }
 
     /** The tooltip of every cable by cable id. */
-    static Map<String, String> of(Messages messages, PanelContent content) {
+    static Map<String, String> of(Translate messages, PanelContent content) {
         Map<String, String> tooltips = new HashMap<>();
         for (int i = 0; i < content.inputCables().size(); i++) {
             InputCable cable = content.inputCables().get(i);
@@ -44,7 +44,7 @@ final class CableTooltips {
         return tooltips;
     }
 
-    private static String tooltip(Messages messages, String caption, String label, String detail) {
+    private static String tooltip(Translate messages, String caption, String label, String detail) {
         String head = Stream.of(caption, label).filter(part -> !part.isEmpty())
                 .collect(Collectors.joining(HEAD_SEPARATOR));
         return messages.get("editor.canvas.cableTooltip", "head", head, "detail", detail);

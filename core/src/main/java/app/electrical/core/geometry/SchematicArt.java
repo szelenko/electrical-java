@@ -31,91 +31,95 @@ public final class SchematicArt {
 
     /**
      * @param shortCircuitWireIds wires to mark with the short-circuit halo (ids that match no wire are ignored)
+     * @param palette             the themed chrome colours ({@link SchematicPalette#LIGHT} for the PDF)
      */
-    public static Drawing of(PanelContent content, Captions captions, Set<String> shortCircuitWireIds) {
+    public static Drawing of(PanelContent content, Captions captions, Set<String> shortCircuitWireIds,
+                             SchematicPalette palette) {
+        Styles s = Styles.of(palette);
         Layout layout = PanelLayout.compute(content);
         List<Part> parts = new ArrayList<>();
-        parts.add(new Part(Part.Kind.SHEET, "", List.of(Art.rect(0, 0, layout.width(), layout.height(), 0, Styles.SHEET))));
+        parts.add(new Part(Part.Kind.SHEET, "", List.of(Art.rect(0, 0, layout.width(), layout.height(), 0, s.sheet))));
         for (RailBox rail : layout.rails()) {
-            parts.add(rail(rail));
+            parts.add(rail(s, rail));
         }
         for (Row row : Row.values()) {
             int y = row == Row.TOP ? layout.topRowY() : layout.bottomRowY();
             parts.add(new Part(Part.Kind.ROW_BAND, row.code(), List.of(
-                    Art.rect(layout.railsLeft(), y, layout.railWidthModules() * MODULE, ROW_BLOCK_H, 0, Styles.ROW_BAND),
-                    Art.text(layout.railsLeft() + 20, y - 20, captions.row(row), 36, 400, Anchor.START, Colours.MUTED))));
+                    Art.rect(layout.railsLeft(), y, layout.railWidthModules() * MODULE, ROW_BLOCK_H, 0, s.rowBand),
+                    Art.text(layout.railsLeft() + 20, y - 20, captions.row(row), 36, 400, Anchor.START, s.palette().muted()))));
         }
         // wires lie under the bodies; contacts and feeds come above them
         for (Wire wire : content.wires()) {
-            wire(layout, wire, shortCircuitWireIds.contains(wire.id())).ifPresent(parts::add);
+            wirePart(layout, wire, shortCircuitWireIds.contains(wire.id())).ifPresent(parts::add);
         }
         for (CableBox box : layout.cableBoxes()) {
-            parts.add(new Part(Part.Kind.CABLE_BOX, box.id(), CableArt.body(box, captions)));
+            parts.add(new Part(Part.Kind.CABLE_BOX, box.id(), CableArt.body(s, box, captions)));
         }
         for (Row row : Row.values()) {
             for (TerminalBlock block : content.row(row)) {
-                parts.add(new Part(Part.Kind.ROW_BLOCK, block.id(), BlockArt.body(block, layout.blocks().get(block.id()))));
+                parts.add(new Part(Part.Kind.ROW_BLOCK, block.id(), BlockArt.body(s, block, layout.blocks().get(block.id()))));
             }
         }
         for (Rail rail : content.rails()) {
             for (TerminalBlock block : rail.terminalBlocks()) {
-                parts.add(new Part(Part.Kind.RAIL_BLOCK, block.id(), BlockArt.body(block, layout.blocks().get(block.id()))));
+                parts.add(new Part(Part.Kind.RAIL_BLOCK, block.id(), BlockArt.body(s, block, layout.blocks().get(block.id()))));
             }
             for (Element element : rail.elements()) {
                 parts.add(new Part(Part.Kind.ELEMENT, element.id(),
-                        element(element, layout.elements().get(element.id()), captions)));
+                        element(s, element, layout.elements().get(element.id()), captions)));
             }
         }
         for (BusbarBox box : layout.busbars().values()) {
-            parts.add(new Part(Part.Kind.BUSBAR, box.id(), BusbarArt.body(box)));
+            parts.add(new Part(Part.Kind.BUSBAR, box.id(), BusbarArt.body(s, box)));
         }
         for (CableBox box : layout.cableBoxes()) {
-            parts.add(new Part(Part.Kind.CABLE_CONTACTS, box.id(), CableArt.contacts(box)));
+            parts.add(new Part(Part.Kind.CABLE_CONTACTS, box.id(), CableArt.contacts(s, box)));
         }
         for (Row row : Row.values()) {
             for (TerminalBlock block : content.row(row)) {
                 parts.add(new Part(Part.Kind.BLOCK_CONTACTS, block.id(),
-                        BlockArt.contacts(block, layout.blocks().get(block.id()))));
+                        BlockArt.contacts(s, block, layout.blocks().get(block.id()))));
             }
         }
         for (Rail rail : content.rails()) {
             for (TerminalBlock block : rail.terminalBlocks()) {
                 parts.add(new Part(Part.Kind.BLOCK_CONTACTS, block.id(),
-                        BlockArt.contacts(block, layout.blocks().get(block.id()))));
+                        BlockArt.contacts(s, block, layout.blocks().get(block.id()))));
             }
             for (Element element : rail.elements()) {
                 List<Primitive> dots = new ArrayList<>();
                 for (Terminals.ElementTerminal terminal : Terminals.elementTerminals(layout.elements().get(element.id()))) {
-                    dots.add(BlockArt.dot(terminal.x(), terminal.y()));
+                    dots.add(BlockArt.dot(s, terminal.x(), terminal.y()));
                 }
                 parts.add(new Part(Part.Kind.ELEMENT_CONTACTS, element.id(), dots));
             }
         }
         for (BusbarBox box : layout.busbars().values()) {
-            parts.add(new Part(Part.Kind.BUSBAR_FEEDS, box.id(), BusbarArt.feeds(box)));
+            parts.add(new Part(Part.Kind.BUSBAR_FEEDS, box.id(), BusbarArt.feeds(s, box)));
         }
         return new Drawing(layout, Terminals.viewBounds(layout, content.wires()), parts);
     }
 
-    private static Part rail(RailBox rail) {
+    private static Part rail(Styles s, RailBox rail) {
         List<Primitive> out = new ArrayList<>();
-        out.add(Art.rect(rail.x(), rail.y(), rail.w(), rail.h(), 0, Styles.RAIL));
-        out.add(new Primitive.Line(rail.x(), rail.cy() - 60, rail.x() + rail.w(), rail.cy() - 60, Styles.GROOVE));
-        out.add(new Primitive.Line(rail.x(), rail.cy() + 60, rail.x() + rail.w(), rail.cy() + 60, Styles.GROOVE));
+        out.add(Art.rect(rail.x(), rail.y(), rail.w(), rail.h(), 0, s.rail));
+        out.add(new Primitive.Line(rail.x(), rail.cy() - 60, rail.x() + rail.w(), rail.cy() - 60, s.groove));
+        out.add(new Primitive.Line(rail.x(), rail.cy() + 60, rail.x() + rail.w(), rail.cy() + 60, s.groove));
         out.add(Art.text(rail.x() - 20, rail.cy() + 14, String.valueOf(rail.index() + 1), 40, 400, Anchor.END,
-                Colours.MUTED));
+                s.palette().muted()));
         return new Part(Part.Kind.RAIL, rail.id(), out);
     }
 
-    private static List<Primitive> element(Element element, ElementBox box, Captions captions) {
+    private static List<Primitive> element(Styles s, Element element, ElementBox box, Captions captions) {
         return switch (element) {
-            case Device device -> DeviceArt.of(device, box);
-            case Ats ats -> AtsArt.of(ats, box, captions);
-            case Accessory accessory -> AccessoryArt.of(accessory, box);
+            case Device device -> DeviceArt.of(s, device, box);
+            case Ats ats -> AtsArt.of(s, ats, box, captions);
+            case Accessory accessory -> AccessoryArt.of(s, accessory, box);
         };
     }
 
-    private static Optional<Part> wire(Layout layout, Wire wire, boolean shortCircuit) {
+    /** The part of one wire in a layout (the same shapes as in {@link #of}); empty when an endpoint does not exist. */
+    public static Optional<Part> wirePart(Layout layout, Wire wire, boolean shortCircuit) {
         return Terminals.wirePolyline(layout, wire).map(points -> {
             List<PathCommand> path = PathCommand.rounded(points);
             double width = Styles.wireWidth(wire.crossSection());

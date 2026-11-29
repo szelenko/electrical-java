@@ -10,6 +10,7 @@ import app.electrical.core.geometry.Geometry;
 import app.electrical.core.geometry.Layout;
 import app.electrical.core.geometry.Part;
 import app.electrical.core.geometry.SchematicArt;
+import app.electrical.core.geometry.SchematicPalette;
 import app.electrical.core.model.AccessoryType;
 import app.electrical.core.model.Busbar;
 import app.electrical.core.model.BusbarType;
@@ -39,9 +40,11 @@ final class Thumbnails {
     private static final int FRAME_H = Geometry.ELEMENT_H + Geometry.BUSBAR_H;
 
     private final Messages messages;
+    private final SchematicPalette palette;
 
-    Thumbnails(Messages messages) {
+    Thumbnails(Messages messages, SchematicPalette palette) {
         this.messages = messages;
+        this.palette = palette;
     }
 
     Node device(DeviceStyle style, Phases mode) {
@@ -88,7 +91,7 @@ final class Thumbnails {
     }
 
     private Node render(PanelContent content, Phases mode) {
-        Drawing drawing = SchematicArt.of(content, DrawingCaptions.of(messages), Set.of());
+        Drawing drawing = SchematicArt.of(content, DrawingCaptions.of(messages), Set.of(), palette);
         Layout layout = drawing.layout();
         Group art = new Group();
         for (Part part : drawing.parts()) {

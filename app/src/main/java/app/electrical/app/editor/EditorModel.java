@@ -5,7 +5,7 @@ import app.electrical.app.i18n.Messages;
 import app.electrical.app.panels.PanelsModel;
 import app.electrical.app.panels.StoreErrors;
 import app.electrical.core.editor.Actions;
-import app.electrical.core.editor.BusbarIssues;
+import app.electrical.core.editor.Busbars;
 import app.electrical.core.editor.Command;
 import app.electrical.core.editor.CommandResult;
 import app.electrical.core.editor.Creation;
@@ -13,10 +13,12 @@ import app.electrical.core.editor.EditorSession;
 import app.electrical.core.editor.IdSupplier;
 import app.electrical.core.editor.ItemRef;
 import app.electrical.core.editor.Placement;
+import app.electrical.core.editor.Rejection;
 import app.electrical.core.editor.ViolationItems;
 import app.electrical.core.geometry.Drawing;
 import app.electrical.core.geometry.Pt;
 import app.electrical.core.geometry.SchematicArt;
+import app.electrical.core.geometry.SchematicPalette;
 import app.electrical.core.model.AccessoryType;
 import app.electrical.core.model.BusbarType;
 import app.electrical.core.model.CrossSection;
@@ -33,6 +35,7 @@ import app.electrical.core.model.WireColour;
 import app.electrical.core.shortcircuit.ShortCircuit;
 import app.electrical.core.shortcircuit.ShortCircuitChecker;
 import app.electrical.core.storage.SaveResult;
+import app.electrical.core.summary.Translate;
 import app.electrical.core.validation.PanelValidator;
 import app.electrical.core.validation.Violation;
 import java.util.ArrayList;
@@ -68,14 +71,14 @@ public final class EditorModel {
         SOCKET, LAMP, ATS, BLOCK, ROW_BLOCK_TOP, ROW_BLOCK_BOTTOM, BUSBAR
     }
 
-    /** The drawing of a content and the cable tooltips. */
-    record Snapshot(PanelContent content, Drawing drawing, Map<String, String> tooltips) {
+    /** The drawing of a content (with the halos and the colours it was built with) and the cable tooltips. */
+    record Snapshot(PanelContent content, Drawing drawing, Map<String, String> tooltips,
+                    Set<String> shortCircuitWires, SchematicPalette palette) {
     }
 
     /** Short circuits and violations of one content (computed off the FX thread). */
     record Analysis(PanelContent content, List<ShortCircuit> shortCircuits, Set<String> shortCircuitWires,
-                    List<Violation> violations, Set<ItemRef> violationItems, List<Violation> generalViolations,
-                    Map<String, List<BusbarIssues.Kind>> busbarIssues) {
+                    List<Violation> violations, Set<ItemRef> violationItems, List<Violation> generalViolations) {
 
         static Analysis of(PanelContent content) {
             List<ShortCircuit> circuits = ShortCircuitChecker.check(content);
@@ -92,8 +95,7 @@ public final class EditorModel {
                     general.add(v);
                 }
             }
-            return new Analysis(content, circuits, wires, violations, items, general,
-                    BusbarIssues.of(content, violations));
+            return new Analysis(content, circuits, wires, violations, items, general);
         }
     }
 
@@ -110,9 +112,6 @@ public final class EditorModel {
 
     private static final double NOTICE_SECONDS = 8;
     private static final int CACHE_SIZE = 40;
-    /** Remembered across editors of one session of the application, like the web's local storage. */
-    private static boolean lastTranslucent;
-
     private final Messages messages;
     private final Background background;
     private final EditorSession session;
@@ -123,6 +122,7 @@ public final class EditorModel {
     private final PauseTransition noticeTimer = new PauseTransition(Duration.seconds(NOTICE_SECONDS));
     private StoredPanel stored;
     private int quiet;
+    private boolean analysing;
 
     private final ObjectProperty<Snapshot> snapshot = new SimpleObjectProperty<>();
     private final ObjectProperty<Analysis> analysis = new SimpleObjectProperty<>();
@@ -132,7 +132,8 @@ public final class EditorModel {
     private final BooleanProperty canRedo = new SimpleBooleanProperty();
     private final ObjectProperty<String> undoLabel = new SimpleObjectProperty<>();
     private final ObjectProperty<String> redoLabel = new SimpleObjectProperty<>();
-    private final BooleanProperty translucent = new SimpleBooleanProperty(lastTranslucent);
+    private final BooleanProperty translucent = new SimpleBooleanProperty();
+    private final ObjectProperty<SchematicPalette> palette;
     private final ObjectProperty<WireColour> wireColour = new SimpleObjectProperty<>(WireColour.BROWN);
     private final ObjectProperty<CrossSection> wireCrossSection = new SimpleObjectProperty<>(CrossSection.MM2_2_5);
     private final IntegerProperty phaseMode = new SimpleIntegerProperty(1);
@@ -142,8 +143,9 @@ public final class EditorModel {
     private final BooleanProperty saving = new SimpleBooleanProperty();
 
     /**
-     * @param session the editing session (a kept one with unsaved changes, or a fresh one)
-     * @param initial the analysis of the stored content when it was computed already (else it is computed here)
+     * @param session         the editing session (a kept one with unsaved changes, or a fresh one)
+     * @param initial         the analysis of the session's content (computed off the FX thread)
+     * @param initialSnapshot the drawing of the session's content
      */
     EditorModel(Messages messages, Background background, StoredPanel stored, EditorSession session,
                 Analysis initial, Snapshot initialSnapshot) {
@@ -152,18 +154,12 @@ public final class EditorModel {
         this.stored = stored;
         this.panelId = stored.id();
         this.session = session;
+        this.palette = new SimpleObjectProperty<>(initialSnapshot.palette());
         noticeTimer.setOnFinished(e -> notice.set(null));
-        translucent.addListener((o, was, now) -> lastTranslucent = now);
-        PanelContent content = session.content();
-        Analysis first = initial != null && initial.content() == content ? initial : Analysis.of(content);
-        remember(first);
-        analysis.set(first);
-        snapshot.set(initialSnapshot != null && initialSnapshot.content() == content ? initialSnapshot
-                : snapshotOf(content, first.shortCircuitWires()));
+        remember(initial);
+        analysis.set(initial);
+        snapshot.set(initialSnapshot);
         syncFlags();
-        drawing.addListener((o, was, now) -> {
-            // the toolbar colour recolours the wire being drawn
-        });
         wireColour.addListener((o, was, now) -> {
             WireDrawing d = drawing.get();
             if (d != null) {
@@ -182,12 +178,18 @@ public final class EditorModel {
                 focusedWires.set(Set.of());
             }
         });
+        palette.addListener(o -> refreshSnapshot());
     }
 
     // ---- observable state ----
 
     ObjectProperty<Snapshot> snapshotProperty() {
         return snapshot;
+    }
+
+    /** The schematic colours the drawing is built with (bound to the theme by the screen). */
+    ObjectProperty<SchematicPalette> paletteProperty() {
+        return palette;
     }
 
     ObjectProperty<Analysis> analysisProperty() {
@@ -258,6 +260,11 @@ public final class EditorModel {
         return stored;
     }
 
+    /** The panel was renamed: the saved panel keeps the content, only its name and metadata changed. */
+    void noteRenamed(StoredPanel renamed) {
+        stored = renamed;
+    }
+
     String panelId() {
         return panelId;
     }
@@ -289,18 +296,27 @@ public final class EditorModel {
         }
     }
 
-    Snapshot snapshotOf(PanelContent content, Set<String> shortCircuitWires) {
-        return snapshotOf(messages, content, shortCircuitWires);
+    /** The drawing and tooltips of a content; uses only the immutable texts, so it may run on any thread. */
+    static Snapshot snapshotOf(Translate texts, PanelContent content, Set<String> shortCircuitWires,
+                               SchematicPalette palette) {
+        return new Snapshot(content, SchematicArt.of(content, DrawingCaptions.of(texts), shortCircuitWires, palette),
+                CableTooltips.of(texts, content), shortCircuitWires, palette);
     }
 
-    static Snapshot snapshotOf(Messages messages, PanelContent content, Set<String> shortCircuitWires) {
-        return new Snapshot(content, SchematicArt.of(content, DrawingCaptions.of(messages), shortCircuitWires),
-                CableTooltips.of(messages, content));
+    private Snapshot snapshotOf(PanelContent content, Set<String> shortCircuitWires) {
+        return snapshotOf(messages.texts(), content, shortCircuitWires, palette.get());
     }
 
-    /** The drawing of any content (a gesture preview) with the current short-circuit halos. */
-    Drawing drawingOf(PanelContent content) {
-        return SchematicArt.of(content, DrawingCaptions.of(messages), analysis.get().shortCircuitWires());
+    /**
+     * The drawing of any content (a gesture preview) with the current halos and colours, built off the FX thread;
+     * {@code onReady} runs on the FX thread.
+     */
+    void drawingOfLater(PanelContent content, Consumer<Drawing> onReady) {
+        Translate texts = messages.texts();
+        Set<String> wires = analysis.get().shortCircuitWires();
+        SchematicPalette colours = palette.get();
+        background.run(() -> SchematicArt.of(content, DrawingCaptions.of(texts), wires, colours), onReady,
+                failure -> { });
     }
 
     /** Rebuilds the exposed state after the session content changed (apply, undo, redo, save). */
@@ -319,18 +335,59 @@ public final class EditorModel {
             drawing.set(null);
         }
         if (known != null) {
-            analysis.set(known);
+            adopt(known);
+        } else {
+            requestAnalysis();
+        }
+    }
+
+    /**
+     * Analyses the latest content off the FX thread. Runs do not pile up: while one is running, newer edits only
+     * remember that the content moved on, and the finishing run starts one analysis for the latest content.
+     */
+    private void requestAnalysis() {
+        if (analysing) {
             return;
         }
+        PanelContent content = session.content();
+        Analysis known = analysisCache.get(content);
+        if (known != null) {
+            adopt(known);
+            return;
+        }
+        analysing = true;
         background.run(() -> Analysis.of(content), result -> {
+            analysing = false;
             remember(result);
             if (result.content() == session.content()) {
-                boolean changedWires = !result.shortCircuitWires().equals(snapshot.get().drawing() == null ? Set.of()
-                        : analysis.get().shortCircuitWires());
-                analysis.set(result);
-                if (changedWires) {
-                    snapshot.set(snapshotOf(result.content(), result.shortCircuitWires()));
-                }
+                adopt(result);
+            } else {
+                requestAnalysis();
+            }
+        }, failure -> analysing = false);
+    }
+
+    private void adopt(Analysis result) {
+        analysis.set(result);
+        if (!result.shortCircuitWires().equals(snapshot.get().shortCircuitWires())) {
+            refreshSnapshot();
+        }
+    }
+
+    /** Rebuilds the drawing of the current content with the current halos and colours, off the FX thread. */
+    private void refreshSnapshot() {
+        PanelContent content = session.content();
+        Set<String> wires = analysis.get().shortCircuitWires();
+        SchematicPalette colours = palette.get();
+        Snapshot shown = snapshot.get();
+        if (shown.content() == content && shown.shortCircuitWires().equals(wires) && shown.palette().equals(colours)) {
+            return;
+        }
+        Translate texts = messages.texts();
+        background.run(() -> snapshotOf(texts, content, wires, colours), result -> {
+            if (result.content() == session.content() && result.shortCircuitWires().equals(
+                    analysis.get().shortCircuitWires()) && result.palette().equals(palette.get())) {
+                snapshot.set(result);
             }
         }, failure -> { });
     }
@@ -371,7 +428,7 @@ public final class EditorModel {
         CommandResult result = session.apply(command, label);
         switch (result) {
             case CommandResult.Rejected rejected -> {
-                if (!(quiet > 0 && rejected.reason() == app.electrical.core.editor.Rejection.NOT_FOUND)) {
+                if (!(quiet > 0 && rejected.reason() == Rejection.NOT_FOUND)) {
                     say(EditorTexts.rejection(messages, rejected), true);
                 }
             }
@@ -531,7 +588,7 @@ public final class EditorModel {
         if (rail.busbars().size() >= Limits.MAX_BUSBARS_PER_RAIL) {
             return Optional.of(messages.get("editor.reason.busbarLimit", "max", Limits.MAX_BUSBARS_PER_RAIL));
         }
-        return app.electrical.core.editor.Busbars.maxCount(rail, anchor.get().id()) < Limits.MIN_BUSBAR_COUNT
+        return Busbars.maxCount(rail, anchor.get().id()) < Limits.MIN_BUSBAR_COUNT
                 ? Optional.of(messages.get("editor.reason.busbarNoNeighbour")) : Optional.empty();
     }
 
@@ -583,15 +640,10 @@ public final class EditorModel {
 
     // ---- saving ----
 
-    /** The violations of the content to save: the cached analysis, or a fresh validation when it is still running. */
-    private List<Violation> violationsOf(PanelContent content) {
-        Analysis known = analysisCache.get(content);
-        return known != null ? known.violations() : PanelValidator.validateContent(content);
-    }
-
     /**
      * Saves the panel: refused (with the violations shown and the first offending item selected) while the content
-     * has violations; short circuits are saved and reported as a warning.
+     * has violations; short circuits are saved and reported as a warning. The validation runs off the FX thread unless
+     * the analysis of this content is cached already.
      *
      * @param onSaved called on the FX thread after a successful save (may be null)
      * @param onFailed called after a refusal or a failure (may be null)
@@ -601,21 +653,39 @@ public final class EditorModel {
             return;
         }
         PanelContent content = session.content();
-        List<Violation> violations = violationsOf(content);
-        if (!violations.isEmpty()) {
-            Map<String, Object> none = Map.of();
-            Analysis found = analysisCache.get(content) != null ? analysisCache.get(content) : Analysis.of(content);
+        saving.set(true);
+        Analysis known = analysisCache.get(content);
+        if (known != null) {
+            saveChecked(panels, content, known, onSaved, onFailed);
+            return;
+        }
+        background.run(() -> Analysis.of(content), found -> {
             remember(found);
-            analysis.set(found);
-            violations.stream().map(v -> ViolationItems.resolve(content, v.path())).flatMap(Optional::stream)
-                    .findFirst().ifPresent(selection::set);
+            saveChecked(panels, content, found, onSaved, onFailed);
+        }, failure -> {
+            saving.set(false);
+            say(StoreErrors.describe(messages, failure), true);
+            if (onFailed != null) {
+                onFailed.run();
+            }
+        });
+    }
+
+    private void saveChecked(PanelsModel panels, PanelContent content, Analysis found, Consumer<StoredPanel> onSaved,
+                             Runnable onFailed) {
+        if (!found.violations().isEmpty()) {
+            saving.set(false);
+            if (content == session.content()) {
+                analysis.set(found);
+                found.violations().stream().map(v -> ViolationItems.resolve(content, v.path()))
+                        .flatMap(Optional::stream).findFirst().ifPresent(selection::set);
+            }
             say(messages.get("editor.saveRefused"), true);
             if (onFailed != null) {
                 onFailed.run();
             }
             return;
         }
-        saving.set(true);
         panels.saveContent(panelId, content, (SaveResult result) -> {
             saving.set(false);
             session.markSaved(content);

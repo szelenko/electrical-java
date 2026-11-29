@@ -6,7 +6,11 @@ import static app.electrical.core.geometry.Style.line;
 
 import app.electrical.core.model.CrossSection;
 
-/** Paint of every drawing role (the web print styles, light theme); one place, no colours in shape code. */
+/**
+ * Paint of every drawing role (the web print styles); one place, no colours in shape code. The themed chrome comes
+ * from a {@link SchematicPalette} ({@link #of}); the fixed colours (lever, stripes, test button, LEDs ...) and the
+ * wire colours never change with the theme.
+ */
 public final class Styles {
 
     // fixed colours beside the theme: lever, stripes, test button, LEDs ...
@@ -15,49 +19,82 @@ public final class Styles {
     public static final String DISPLAY = "#1c1f24";
     public static final String TRANSIT = "#e0a100";
 
-    public static final Style SHEET = box(Colours.SHEET, Colours.BORDER, 4);
-    public static final Style RAIL = box(Colours.RAIL, Colours.RAIL_EDGE, 4);
-    public static final Style GROOVE = line(Colours.RAIL_EDGE, 6);
-    public static final Style ROW_BAND = box(Colours.FRAME, Colours.RAIL_EDGE, 4).withFillOpacity(0.05)
-            .withDash(20, 12);
     public static final Style STRIPES = box(Style.NONE, Colours.YELLOW, 40).withDash(30, 30);
-    public static final Style BLOCK_BAR = line(Colours.FRAME, 8);
-    public static final Style TERMINAL = box(Colours.SHEET, Colours.FRAME, 6);
-    public static final Style STRIP = fill(Colours.DEVICE_ALT);
-    public static final Style FRONT = box(Colours.SHEET, Colours.RAIL, 4);
     public static final Style TRANSIT_MARK = fill(TRANSIT);
-    public static final Style SCREW_HEAD = box(Colours.PART, Colours.PART_EDGE, 4);
-    public static final Style SCREW_SLOT = line(Colours.FRAME, 6).rounded();
-    public static final Style SLOT = box(Colours.PART, Colours.PART_EDGE, 4);
     public static final Style TEST_BUTTON = box(Colours.YELLOW, "#8a6d00", 4);
     public static final Style DISPLAY_FILL = fill(DISPLAY);
-    public static final Style BUTTON = box(Colours.DEVICE_ALT, Colours.PART_EDGE, 4);
-    public static final Style SYMBOL = line(Colours.CAPTION, 8).rounded();
-    public static final Style SYMBOL_FILL = fill(Colours.CAPTION);
     public static final Style HOLE = fill(DISPLAY);
-    public static final Style ATS_BODY = box(Colours.DEVICE, Colours.FRAME, 6);
-    public static final Style ATS_COVER = fill(Colours.PART_STRONG);
     public static final Style ATS_HANDLE = box(LEVER_ON, "#7f1717", 5);
     public static final Style ATS_POINTER = line("#ffffff", 14).rounded();
 
-    private Styles() {
+    private static final Styles LIGHT = new Styles(SchematicPalette.LIGHT);
+    private static final Styles DARK = new Styles(SchematicPalette.DARK);
+
+    private final SchematicPalette palette;
+    public final Style sheet;
+    public final Style rail;
+    public final Style groove;
+    public final Style rowBand;
+    public final Style blockBar;
+    public final Style terminal;
+    public final Style strip;
+    public final Style front;
+    public final Style screwHead;
+    public final Style screwSlot;
+    public final Style slot;
+    public final Style button;
+    public final Style symbol;
+    public final Style symbolFill;
+    public final Style atsBody;
+    public final Style atsCover;
+
+    private Styles(SchematicPalette p) {
+        this.palette = p;
+        sheet = box(p.sheet(), p.border(), 4);
+        rail = box(p.rail(), p.railEdge(), 4);
+        groove = line(p.railEdge(), 6);
+        rowBand = box(p.frame(), p.railEdge(), 4).withFillOpacity(0.05).withDash(20, 12);
+        blockBar = line(p.frame(), 8);
+        terminal = box(p.sheet(), p.frame(), 6);
+        strip = fill(p.deviceAlt());
+        front = box(p.sheet(), p.rail(), 4);
+        screwHead = box(p.part(), p.partEdge(), 4);
+        screwSlot = line(p.frame(), 6).rounded();
+        slot = box(p.part(), p.partEdge(), 4);
+        button = box(p.deviceAlt(), p.partEdge(), 4);
+        symbol = line(p.caption(), 8).rounded();
+        symbolFill = fill(p.caption());
+        atsBody = box(p.device(), p.frame(), 6);
+        atsCover = fill(p.partStrong());
     }
 
-    public static Style deviceBody(boolean on) {
-        return box(on ? Colours.DEVICE : Colours.DEVICE_ALT, Colours.FRAME, 6);
+    /** The paint of a palette. */
+    public static Styles of(SchematicPalette palette) {
+        if (palette.equals(SchematicPalette.LIGHT)) {
+            return LIGHT;
+        }
+        return palette.equals(SchematicPalette.DARK) ? DARK : new Styles(palette);
     }
 
-    public static Style cableBox(CableKind kind) {
-        return kind == CableKind.INPUT ? box(Colours.INPUT_FILL, Colours.INPUT, 6)
-                : box(Colours.OUTPUT_FILL, Colours.OUTPUT, 6);
+    public SchematicPalette palette() {
+        return palette;
     }
 
-    public static String cableBoxColour(CableKind kind) {
-        return kind == CableKind.INPUT ? Colours.INPUT : Colours.OUTPUT;
+    public Style deviceBody(boolean on) {
+        return box(on ? palette.device() : palette.deviceAlt(), palette.frame(), 6);
     }
 
-    public static Style blockBody(String fill) {
-        return box(fill, Colours.FRAME, 6);
+    public Style cableBox(CableKind kind) {
+        return kind == CableKind.INPUT ? box(palette.inputFill(), palette.input(), 6)
+                : box(palette.outputFill(), palette.output(), 6);
+    }
+
+    public String cableBoxColour(CableKind kind) {
+        return kind == CableKind.INPUT ? palette.input() : palette.output();
+    }
+
+    public Style blockBody(String fill) {
+        return box(fill, palette.frame(), 6);
     }
 
     public static Style busbar(String fill) {
@@ -68,25 +105,25 @@ public final class Styles {
         return fill(on ? LEVER_ON : LEVER_OFF);
     }
 
-    public static Style lens(String fill) {
-        return box(fill, Colours.FRAME, 4);
+    public Style lens(String fill) {
+        return box(fill, palette.frame(), 4);
     }
 
-    public static Style stateWindow(boolean on) {
-        return box(on ? Colours.GREEN : Colours.PART_STRONG, Colours.FRAME, 4);
+    public Style stateWindow(boolean on) {
+        return box(on ? Colours.GREEN : palette.partStrong(), palette.frame(), 4);
     }
 
-    public static Style led(boolean on) {
-        return fill(on ? Colours.GREEN : Colours.PART_STRONG);
+    public Style led(boolean on) {
+        return fill(on ? Colours.GREEN : palette.partStrong());
     }
 
-    public static Style atsLed(boolean on) {
-        return box(on ? Colours.GREEN : Colours.PART_STRONG, Colours.FRAME, 3);
+    public Style atsLed(boolean on) {
+        return box(on ? Colours.GREEN : palette.partStrong(), palette.frame(), 3);
     }
 
     /** Text colour of the I / O captions: active = caption colour, otherwise the muted part colour. */
-    public static String io(boolean active) {
-        return active ? Colours.CAPTION : Colours.PART_STRONG;
+    public String io(boolean active) {
+        return active ? palette.caption() : palette.partStrong();
     }
 
     /** Wire stroke width in tenths of a millimetre by cross-section (1.3 / 1.3 / 1.5 / 1.8 / 2.2 mm). */

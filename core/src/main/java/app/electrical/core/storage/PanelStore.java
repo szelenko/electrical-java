@@ -35,8 +35,9 @@ import java.util.UUID;
 
 /**
  * Local panel storage: one {@code <id>.json} file per panel in one directory (panel id = file name; the name is
- * a unique attribute, never a file name; trash state lives in the file's metadata). Writes are atomic (temp
- * file in the same directory, then an atomic move), so a crash never leaves a half-written panel.
+ * a unique attribute, never a file name; trash state lives in the file's metadata). Writes go through a temp
+ * file in the same directory and an atomic move (a plain replacing move where the file system has none), so a crash
+ * does not leave a half-written panel.
  *
  * <p>Rules (mirror of the online backend, for one user): the name is normalised (trimmed, NFC) and must be
  * unique among panels that are not in the trash, case-insensitively; a panel in the trash may be renamed and
@@ -266,7 +267,7 @@ public final class PanelStore implements AutoCloseable {
 
     /**
      * Writes the panel (active or trashed; exported as an active one) to {@code target} in the panel file
-     * format, replacing an existing file atomically.
+     * format, replacing an existing file (atomically where the file system allows it).
      */
     public synchronized void exportTo(String id, Path target) throws PanelStoreException {
         StoredPanel current = read(existing(id));

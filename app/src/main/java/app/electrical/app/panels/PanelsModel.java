@@ -1,6 +1,7 @@
 package app.electrical.app.panels;
 
 import app.electrical.app.Background;
+import app.electrical.core.editor.EditorSession;
 import app.electrical.core.model.PanelContent;
 import app.electrical.core.model.StoredPanel;
 import app.electrical.core.storage.PanelListing;
@@ -35,6 +36,10 @@ public final class PanelsModel {
 
     private final PanelStore store;
     private final Background background;
+
+    /** The editing session with unsaved changes of the panel that was left last (one, like the web editor). */
+    private String keptId = "";
+    private EditorSession kept;
 
     private final ObjectProperty<PanelListing> listing = new SimpleObjectProperty<>(EMPTY);
     private final IntegerProperty page = new SimpleIntegerProperty(1);
@@ -87,6 +92,26 @@ public final class PanelsModel {
 
     public int trashPages() {
         return Pagination.pageCount(listing.get().trashed().size(), PanelListing.PAGE_SIZE);
+    }
+
+    /** Remembers the unsaved session of a panel that is left, replacing an earlier one. */
+    public void keep(String id, EditorSession session) {
+        keptId = id;
+        kept = session;
+    }
+
+    /** The kept session of this panel (removed from the memory), or null when there is none. */
+    public EditorSession takeKept(String id) {
+        EditorSession session = keptId.equals(id) ? kept : null;
+        discardKept(id);
+        return session;
+    }
+
+    private void discardKept(String id) {
+        if (keptId.equals(id)) {
+            keptId = "";
+            kept = null;
+        }
     }
 
     public void clearError() {
@@ -164,7 +189,18 @@ public final class PanelsModel {
         screenMutation(() -> {
             store.moveToTrash(id);
             return id;
-        });
+        }, this::discardKept);
+    }
+
+    /** Moves the panel of the open editor to the trash; its unsaved session is dropped. */
+    public void moveToTrash(String id, Runnable onDone, Consumer<Throwable> onFailure) {
+        mutate(() -> {
+            store.moveToTrash(id);
+            return id;
+        }, done -> {
+            discardKept(id);
+            onDone.run();
+        }, onFailure);
     }
 
     public void restore(String id) {
@@ -175,12 +211,16 @@ public final class PanelsModel {
         screenMutation(() -> {
             store.deletePermanently(id);
             return id;
-        });
+        }, this::discardKept);
     }
 
     private <T> void screenMutation(Callable<T> operation) {
+        screenMutation(operation, done -> { });
+    }
+
+    private <T> void screenMutation(Callable<T> operation, Consumer<T> onSuccess) {
         error.set(null);
-        mutate(operation, done -> { }, error::set);
+        mutate(operation, onSuccess, error::set);
     }
 
     /**

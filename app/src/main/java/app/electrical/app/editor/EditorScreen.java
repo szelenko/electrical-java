@@ -3,29 +3,34 @@ package app.electrical.app.editor;
 import app.electrical.app.Background;
 import app.electrical.app.export.ExportDialog;
 import app.electrical.app.i18n.Messages;
+import app.electrical.app.panels.Confirm;
+import app.electrical.app.panels.NameForm;
 import app.electrical.app.panels.PanelsModel;
 import app.electrical.app.panels.Screen;
 import app.electrical.app.panels.StoreErrors;
 import app.electrical.core.editor.EditorSession;
 import app.electrical.core.editor.ItemRef;
 import app.electrical.core.editor.ViolationItems;
-import app.electrical.core.geometry.PanelLayout;
 import app.electrical.core.geometry.SchematicPalette;
-import app.electrical.core.geometry.Terminals;
 import app.electrical.core.model.CrossSection;
+import app.electrical.core.model.Limits;
 import app.electrical.core.model.PanelContent;
 import app.electrical.core.model.StoredPanel;
 import app.electrical.core.model.WireColour;
-import app.electrical.core.pdf.PageGeometry;
 import app.electrical.core.summary.Describer;
+import app.electrical.core.summary.Translate;
 import app.electrical.core.validation.Violation;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
+import javafx.beans.InvalidationListener;
+import javafx.beans.Observable;
 import javafx.beans.binding.ObjectBinding;
+import javafx.beans.property.BooleanProperty;
 import javafx.beans.property.IntegerProperty;
 import javafx.event.EventHandler;
 import javafx.geometry.Insets;
+import javafx.geometry.Orientation;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.Scene;
@@ -33,9 +38,12 @@ import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonBar;
 import javafx.scene.control.ButtonType;
+import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
+import javafx.scene.control.ComboBoxBase;
 import javafx.scene.control.Hyperlink;
 import javafx.scene.control.Label;
+import javafx.scene.control.RadioButton;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.Separator;
 import javafx.scene.control.TextInputControl;
@@ -53,6 +61,7 @@ import javafx.stage.Stage;
 import javafx.stage.Window;
 import javafx.stage.WindowEvent;
 import javafx.util.StringConverter;
+import org.kordamp.ikonli.Ikon;
 import org.kordamp.ikonli.javafx.FontIcon;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignA;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignD;
@@ -65,17 +74,17 @@ import org.kordamp.ikonli.materialdesign2.MaterialDesignU;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignV;
 
 /**
- * The panel editor screen: header with save / export / view actions, the toolbar, the interactive schematic, the
+ * The panel editor screen: header with rename / trash / save / export, the toolbar, the interactive schematic, the
  * properties panel, short circuits, violations and the content table. Editing state lives in {@link EditorModel};
- * unsaved work survives leaving the screen (like the web editor) so a language switch or a return keeps it.
+ * unsaved work survives leaving the screen (like the web editor, the last one is kept in {@link PanelsModel}) so a
+ * language switch or a return keeps it.
  */
 public final class EditorScreen implements Screen {
 
-    /** Sessions with unsaved changes of panels that were left, by panel id. */
-    private static final Map<String, EditorSession> KEPT = new HashMap<>();
     private static final double SHORT_CIRCUIT_AREA_HEIGHT = 190;
 
-    private record Loaded(StoredPanel stored, EditorModel.Analysis analysis, EditorModel.Snapshot snapshot) {
+    private record Loaded(StoredPanel stored, EditorSession session, EditorModel.Analysis analysis,
+                          EditorModel.Snapshot snapshot) {
     }
 
     private final Messages messages;
@@ -84,18 +93,25 @@ public final class EditorScreen implements Screen {
     private final Runnable back;
     private final ObjectBinding<SchematicPalette> palette;
     private final IntegerProperty phases;
+    private final BooleanProperty translucent;
     private final BorderPane root = new BorderPane();
     private final Button backButton;
     private final EventHandler<KeyEvent> shortcuts = this::onKey;
     private final EventHandler<WindowEvent> closeGuard = this::onCloseRequest;
+    private final InvalidationListener fullscreenListener = o -> syncFullscreen();
+    private final Map<Button, ReasonHint> hints = new HashMap<>();
     private EditorModel model;
     private SchematicView view;
     private Scene attachedScene;
     private Window attachedWindow;
-    private boolean enteredFullscreen;
+    private Stage attachedStage;
+    private boolean disposed;
+    /** The panel went to the trash from here: its session is dropped and leaving needs no confirmation. */
+    private boolean trashed;
 
     // controls updated from the model
     private Button saveButton;
+    private Button trashButton;
     private Label dirtyLabel;
     private Button undoButton;
     private Button redoButton;
@@ -113,17 +129,20 @@ public final class EditorScreen implements Screen {
     private boolean showTable;
 
     /**
-     * @param palette the schematic colours of the active theme (null: light)
-     * @param phases  the persisted phase mode of the add-element dialog, 1 or 3 (null: not persisted)
+     * @param palette     the schematic colours of the active theme (null: light)
+     * @param phases      the persisted phase mode of the add-element dialog, 1 or 3 (null: not persisted)
+     * @param translucent the persisted translucent mode of the editor (null: not persisted)
      */
     public EditorScreen(Messages messages, PanelsModel panels, Background background, String panelId, Runnable back,
-                        ObjectBinding<SchematicPalette> palette, IntegerProperty phases) {
+                        ObjectBinding<SchematicPalette> palette, IntegerProperty phases,
+                        BooleanProperty translucent) {
         this.messages = messages;
         this.panels = panels;
         this.background = background;
         this.back = back;
         this.palette = palette;
         this.phases = phases;
+        this.translucent = translucent;
         root.setId("editorScreen");
         root.setPadding(new Insets(8, 12, 8, 12));
         backButton = new Button(messages.get("editor.backToList"), new FontIcon(MaterialDesignA.ARROW_LEFT));
@@ -132,7 +151,11 @@ public final class EditorScreen implements Screen {
         root.setTop(new HBox(8, backButton));
         root.setCenter(new Label(messages.get("common.loading")));
         root.sceneProperty().addListener((o, was, now) -> attach(now));
-        panels.load(panelId, stored -> compute(messages, stored), this::render, failure -> {
+        // everything the load needs from the FX-only state is taken here
+        Translate texts = messages.texts();
+        EditorSession kept = panels.takeKept(panelId);
+        SchematicPalette colours = palette != null ? palette.get() : SchematicPalette.LIGHT;
+        panels.load(panelId, stored -> compute(texts, stored, kept, colours), this::render, failure -> {
             Label error = new Label(StoreErrors.describe(messages, failure));
             error.getStyleClass().add("error-text");
             error.setId("errorMessage");
@@ -140,31 +163,41 @@ public final class EditorScreen implements Screen {
         });
     }
 
-    /** Runs off the FX thread: the analysis and the drawing of the stored content. */
-    private static Loaded compute(Messages messages, StoredPanel stored) {
-        PanelContent content = stored.panel().content();
+    /** Runs off the FX thread: the session, its analysis and the drawing of the stored content. */
+    private static Loaded compute(Translate texts, StoredPanel stored, EditorSession kept, SchematicPalette colours) {
+        EditorSession session = kept != null && kept.readOnly() == stored.isTrashed() ? kept
+                : new EditorSession(stored.panel().content(), stored.isTrashed());
+        PanelContent content = session.content();
         EditorModel.Analysis analysis = EditorModel.Analysis.of(content);
-        return new Loaded(stored, analysis, EditorModel.snapshotOf(messages, content, analysis.shortCircuitWires()));
+        return new Loaded(stored, session, analysis,
+                EditorModel.snapshotOf(texts, content, analysis.shortCircuitWires(), colours));
     }
 
     // ---- building ----
 
     private void render(Loaded loaded) {
-        StoredPanel stored = loaded.stored();
-        EditorSession session = KEPT.remove(stored.id());
-        if (session == null || session.readOnly() != stored.isTrashed()) {
-            session = new EditorSession(stored.panel().content(), stored.isTrashed());
+        if (disposed) {
+            if (loaded.session().dirty() && !loaded.session().readOnly()) {
+                panels.keep(loaded.stored().id(), loaded.session());
+            }
+            return;
         }
-        model = new EditorModel(messages, background, stored, session, loaded.analysis(), loaded.snapshot());
+        model = new EditorModel(messages, background, loaded.stored(), loaded.session(), loaded.analysis(),
+                loaded.snapshot());
         if (phases != null) {
             model.phaseModeProperty().set(phases.get());
             model.phaseModeProperty().bindBidirectional(phases);
         }
+        if (translucent != null) {
+            model.translucentProperty().set(translucent.get());
+            model.translucentProperty().bindBidirectional(translucent);
+        }
+        if (palette != null) {
+            model.paletteProperty().bind(palette);
+        }
         view = new SchematicView(model);
         view.setId("schematicView");
-        if (palette != null) {
-            view.paletteProperty().bind(palette);
-        }
+        view.paletteProperty().bind(model.paletteProperty());
         PropertiesPanel properties = new PropertiesPanel(model);
 
         StackPane canvas = new StackPane(view, zoomButtons(), hintLabel(), noticeLabel());
@@ -181,14 +214,14 @@ public final class EditorScreen implements Screen {
         root.setRight(properties);
         BorderPane.setMargin(properties, new Insets(0, 0, 0, 8));
 
-        for (var property : new javafx.beans.Observable[] {model.dirtyProperty(), model.canUndoProperty(),
+        for (Observable property : new Observable[] {model.dirtyProperty(), model.canUndoProperty(),
                 model.canRedoProperty(), model.undoLabelProperty(), model.redoLabelProperty(),
                 model.selectionProperty(), model.snapshotProperty(), model.drawingProperty(),
                 model.phaseModeProperty(), model.savingProperty(), model.translucentProperty()}) {
             property.addListener(o -> updateControls());
         }
+        // the lists below depend on the analysis only (the snapshot changes with every edit and halo)
         model.analysisProperty().addListener(o -> rebuildLower());
-        model.snapshotProperty().addListener(o -> rebuildLower());
         updateControls();
         rebuildLower();
         attach(root.getScene());
@@ -198,6 +231,33 @@ public final class EditorScreen implements Screen {
         Label name = new Label(model.stored().name());
         name.getStyleClass().add("title-2");
         name.setId("editorPanelName");
+        Button rename = new Button(messages.get("common.rename"), new FontIcon(MaterialDesignP.PENCIL));
+        rename.setId("renameButton");
+        trashButton = new Button(messages.get("common.delete"), new FontIcon(MaterialDesignD.DELETE));
+        trashButton.setId("trashButton");
+        trashButton.setOnAction(e -> moveToTrash());
+        HBox nameSlot = new HBox(10);
+        nameSlot.setAlignment(Pos.CENTER_LEFT);
+        Runnable showName = () -> {
+            name.setText(model.stored().name());
+            nameSlot.getChildren().setAll(name);
+            if (model.readOnly()) {
+                Label inTrash = new Label(messages.get("panels.view.inTrash"));
+                inTrash.getStyleClass().add("muted");
+                nameSlot.getChildren().add(inTrash);
+            }
+        };
+        rename.setOnAction(e -> {
+            NameForm form = new NameForm(messages, model.stored().name(), messages.get("common.save"),
+                    (value, ok, fail) -> panels.rename(model.panelId(), value, ok, fail), renamed -> {
+                        model.noteRenamed(renamed);
+                        showName.run();
+                    }, showName);
+            nameSlot.getChildren().setAll(form);
+            form.focusField();
+        });
+        showName.run();
+
         saveButton = new Button(messages.get("common.save"), new FontIcon(MaterialDesignF.FLOPPY));
         saveButton.setId("saveButton");
         saveButton.getStyleClass().add("accent");
@@ -211,11 +271,9 @@ public final class EditorScreen implements Screen {
         export.setOnAction(e -> openExport(status));
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        HBox row = new HBox(10, backButton, name);
-        if (model.readOnly()) {
-            Label trash = new Label(messages.get("panels.view.inTrash"));
-            trash.getStyleClass().add("muted");
-            row.getChildren().add(trash);
+        HBox row = new HBox(10, backButton, nameSlot, rename);
+        if (!model.readOnly()) {
+            row.getChildren().add(trashButton);
         }
         row.getChildren().add(spacer);
         if (!model.readOnly()) {
@@ -226,15 +284,31 @@ public final class EditorScreen implements Screen {
         return row;
     }
 
+    private void moveToTrash() {
+        String question = messages.get("panels.moveToTrashConfirm", "name", model.stored().name());
+        if (model.dirtyProperty().get()) {
+            question += " " + messages.get("panels.unsavedLost");
+        }
+        if (!Confirm.ask(messages, root.getScene().getWindow(), question, messages.get("common.delete"))) {
+            return;
+        }
+        trashButton.setDisable(true);
+        panels.moveToTrash(model.panelId(), () -> {
+            // the editing session of a trashed panel is dropped; leaving asks nothing
+            trashed = true;
+            back.run();
+        }, failure -> {
+            trashButton.setDisable(false);
+            model.say(StoreErrors.describe(messages, failure), true);
+        });
+    }
+
     private void openExport(Label status) {
         StoredPanel saved = model.stored();
-        PanelContent content = saved.panel().content();
-        PageGeometry.Size size = PageGeometry.drawingSize(
-                Terminals.viewBounds(PanelLayout.compute(content), content.wires()));
         ExportDialog.SaveFirst saveFirst = model.dirtyProperty().get() && !model.readOnly()
                 ? (onSaved, onFailed) -> model.save(panels, onSaved::accept, () -> onFailed.accept(""))
                 : null;
-        new ExportDialog(messages, root.getScene().getWindow(), saved, size, saveFirst, status::setText).show();
+        new ExportDialog(messages, root.getScene().getWindow(), saved, saveFirst, status::setText).show();
     }
 
     private Node toolbar() {
@@ -246,7 +320,6 @@ public final class EditorScreen implements Screen {
         redoButton.setOnAction(e -> model.redo());
         deleteButton = new Button(null, new FontIcon(MaterialDesignD.DELETE_OUTLINE));
         deleteButton.setId("deleteSelectedButton");
-        deleteButton.setTooltip(new Tooltip(messages.get("editor.toolbar.deleteSelectedTitle")));
         deleteButton.setOnAction(e -> model.deleteSelected());
 
         colourBox = new ComboBox<>();
@@ -263,7 +336,6 @@ public final class EditorScreen implements Screen {
             }
         });
         colourBox.valueProperty().bindBidirectional(model.wireColourProperty());
-        colourBox.setDisable(model.readOnly());
         colourBox.setId("wireColourBox");
         ComboBox<CrossSection> sectionBox = new ComboBox<>();
         sectionBox.getItems().setAll(CrossSection.values());
@@ -279,7 +351,6 @@ public final class EditorScreen implements Screen {
             }
         });
         sectionBox.valueProperty().bindBidirectional(model.wireCrossSectionProperty());
-        sectionBox.setDisable(model.readOnly());
         sectionBox.setId("wireSectionBox");
         limitLabel = new Label();
         limitLabel.getStyleClass().add("error-text");
@@ -299,23 +370,42 @@ public final class EditorScreen implements Screen {
         translucentButton.setId("translucentToggle");
         translucentButton.setTooltip(new Tooltip(messages.get("editor.toolbar.translucentTitle")));
         translucentButton.selectedProperty().bindBidirectional(model.translucentProperty());
+        translucentButton.selectedProperty().addListener(o -> syncTranslucentButton());
+        syncTranslucentButton();
         fullscreenButton = new ToggleButton(null, new FontIcon(MaterialDesignF.FULLSCREEN));
         fullscreenButton.setId("fullscreenToggle");
         fullscreenButton.setOnAction(e -> toggleFullscreen());
+        syncFullscreen();
 
+        Node[] edit = {hinted(undoButton), hinted(redoButton), hinted(deleteButton),
+                new Separator(Orientation.VERTICAL), new Label(messages.get("editor.toolbar.wireColour")), colourBox,
+                new Label(messages.get("editor.toolbar.wireCrossSection")), sectionBox, limitLabel};
+        if (model.readOnly()) {
+            // like the web editor: a read-only panel has no editing toolbar
+            for (Node node : edit) {
+                node.setVisible(false);
+                node.setManaged(false);
+            }
+        }
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        HBox row = new HBox(6, undoButton, redoButton, deleteButton, new Separator(javafx.geometry.Orientation.VERTICAL),
-                new Label(messages.get("editor.toolbar.wireColour")), colourBox,
-                new Label(messages.get("editor.toolbar.wireCrossSection")), sectionBox, limitLabel, spacer,
-                addRail, addInput, addOutput, addElement, translucentButton, fullscreenButton);
+        HBox row = new HBox(6);
+        row.getChildren().addAll(edit);
+        row.getChildren().addAll(spacer, hinted(addRail), hinted(addInput), hinted(addOutput), hinted(addElement),
+                translucentButton, fullscreenButton);
         row.setAlignment(Pos.CENTER_LEFT);
         row.setId("editorToolbar");
         return row;
     }
 
-    private Button addButton(String id, org.kordamp.ikonli.Ikon icon, String labelKey, String titleKey,
-                             Runnable action, EditorModel.Add what) {
+    private ReasonHint hinted(Button button) {
+        ReasonHint hint = new ReasonHint(button);
+        hints.put(button, hint);
+        return hint;
+    }
+
+    private Button addButton(String id, Ikon icon, String labelKey, String titleKey, Runnable action,
+                             EditorModel.Add what) {
         Button button = new Button(messages.get(labelKey), new FontIcon(icon));
         button.setId(id);
         button.setUserData(new String[] {titleKey, what.name()});
@@ -398,32 +488,38 @@ public final class EditorScreen implements Screen {
                 : model.undoLabelProperty().get() != null
                 ? messages.get("editor.toolbar.undoWith", "label", messages.get(model.undoLabelProperty().get()))
                 : messages.get("editor.toolbar.nothingToUndo");
-        undoButton.setTooltip(new Tooltip(undo));
+        hints.get(undoButton).set(undo);
         undoButton.setDisable(!drawing && !model.canUndoProperty().get());
-        redoButton.setTooltip(new Tooltip(model.redoLabelProperty().get() != null
+        hints.get(redoButton).set(model.redoLabelProperty().get() != null
                 ? messages.get("editor.toolbar.redoWith", "label", messages.get(model.redoLabelProperty().get()))
-                : messages.get("editor.toolbar.nothingToRedo")));
+                : messages.get("editor.toolbar.nothingToRedo"));
         redoButton.setDisable(drawing || !model.canRedoProperty().get());
         deleteButton.setDisable(model.selectionProperty().get() == null || readOnly);
+        hints.get(deleteButton).set(messages.get("editor.toolbar.deleteSelectedTitle"));
         for (Button b : new Button[] {addRail, addInput, addOutput}) {
             String[] data = (String[]) b.getUserData();
             Optional<String> reason = model.reason(EditorModel.Add.valueOf(data[1]));
             b.setDisable(reason.isPresent());
-            b.setTooltip(new Tooltip(reason.orElse(messages.get(data[0]))));
+            hints.get(b).set(reason.orElse(messages.get(data[0])));
         }
-        Optional<String> elementReason = model.readOnly() ? Optional.of(messages.get("editor.readOnly"))
-                : Optional.empty();
+        Optional<String> elementReason = readOnly ? Optional.of(messages.get("editor.readOnly")) : Optional.empty();
         addElement.setDisable(elementReason.isPresent());
-        addElement.setTooltip(new Tooltip(elementReason.orElse(messages.get("editor.header.addElement"))));
-        Optional<String> wireLimit = !readOnly && model.content().wires().size() >= app.electrical.core.model.Limits.MAX_WIRES
-                ? Optional.of(messages.get("editor.reason.wireLimit", "max", app.electrical.core.model.Limits.MAX_WIRES))
-                : Optional.empty();
+        hints.get(addElement).set(elementReason.orElse(messages.get("editor.header.addElement")));
+        Optional<String> wireLimit = !readOnly && model.content().wires().size() >= Limits.MAX_WIRES
+                ? Optional.of(messages.get("editor.reason.wireLimit", "max", Limits.MAX_WIRES)) : Optional.empty();
         limitLabel.setText(wireLimit.orElse(""));
         limitLabel.setVisible(wireLimit.isPresent());
         limitLabel.setManaged(wireLimit.isPresent());
-        boolean full = fullscreenButton.isSelected();
-        fullscreenButton.setTooltip(new Tooltip(messages.get(full ? "editor.header.exitFullscreen"
-                : "editor.header.fullscreen")));
+    }
+
+    /** The eye icon of the translucent toggle: open and accented while the mode is on. */
+    private void syncTranslucentButton() {
+        boolean on = translucentButton.isSelected();
+        translucentButton.setGraphic(new FontIcon(on ? MaterialDesignE.EYE : MaterialDesignE.EYE_OUTLINE));
+        translucentButton.getStyleClass().remove("accent");
+        if (on) {
+            translucentButton.getStyleClass().add("accent");
+        }
     }
 
     /** Short circuits, violations and the content table below the schematic. */
@@ -446,12 +542,12 @@ public final class EditorScreen implements Screen {
             heading.getStyleClass().addAll("title-4", "error-text");
             circuits.getChildren().add(heading);
             for (var group : analysis.shortCircuits()) {
-                Describer.GroupView view2 = describer.describeShortCircuit(group);
+                Describer.GroupView groupView = describer.describeShortCircuit(group);
                 Button show = new Button(messages.get("panels.view.showOnDiagram"));
                 show.setOnAction(e -> model.focusGroup(group.wireIds()));
                 Label text = new Label(messages.get("panels.view.shortCircuitGroup", "sources",
-                        String.join("; ", view2.sources()), "n", view2.wires().size(), "wires",
-                        String.join(", ", view2.wires())));
+                        String.join("; ", groupView.sources()), "n", groupView.wires().size(), "wires",
+                        String.join(", ", groupView.wires())));
                 text.setWrapText(true);
                 HBox row = new HBox(8, show, text);
                 row.setAlignment(Pos.CENTER_LEFT);
@@ -475,11 +571,15 @@ public final class EditorScreen implements Screen {
                 Optional<ItemRef> item = ViolationItems.resolve(content, violation.path());
                 String text = messages.describe(violation);
                 if (item.isPresent()) {
+                    ItemRef ref = item.get();
                     Hyperlink link = new Hyperlink(text);
                     link.setWrapText(true);
                     link.setOnAction(e -> {
-                        model.select(item.get());
-                        view.reveal(item.get());
+                        // the list may be older than the content: an item that is gone is ignored
+                        if (model.session().exists(ref)) {
+                            model.select(ref);
+                            view.reveal(ref);
+                        }
                     });
                     list.getChildren().add(link);
                 } else {
@@ -513,22 +613,33 @@ public final class EditorScreen implements Screen {
             attachedWindow.removeEventFilter(WindowEvent.WINDOW_CLOSE_REQUEST, closeGuard);
             attachedWindow = null;
         }
+        if (attachedStage != null) {
+            attachedStage.fullScreenProperty().removeListener(fullscreenListener);
+            attachedStage = null;
+        }
         attachedScene = scene;
         if (scene != null) {
             scene.addEventFilter(KeyEvent.KEY_PRESSED, shortcuts);
             if (scene.getWindow() != null) {
                 attachedWindow = scene.getWindow();
                 attachedWindow.addEventFilter(WindowEvent.WINDOW_CLOSE_REQUEST, closeGuard);
+                if (attachedWindow instanceof Stage stage) {
+                    attachedStage = stage;
+                    stage.fullScreenProperty().addListener(fullscreenListener);
+                }
             }
         }
+        syncFullscreen();
     }
 
-    private static boolean inTextField(Scene scene) {
+    /** True while the focus is in a control that takes the keys itself (text, select, check box). */
+    private static boolean inFormControl(Scene scene) {
         Node focus = scene.getFocusOwner();
-        return focus instanceof TextInputControl || focus instanceof ComboBox<?>;
+        return focus instanceof TextInputControl || focus instanceof ComboBoxBase<?> || focus instanceof CheckBox
+                || focus instanceof RadioButton;
     }
 
-    /** Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y, Delete, Backspace and Esc; ignored while focus is in a form field. */
+    /** Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y, Delete, Backspace and Esc; ignored while focus is in a form control. */
     private void onKey(KeyEvent e) {
         if (model == null || attachedScene == null) {
             return;
@@ -540,7 +651,7 @@ public final class EditorScreen implements Screen {
             }
             return;
         }
-        if (inTextField(attachedScene)) {
+        if (inFormControl(attachedScene)) {
             return;
         }
         if (e.getCode() == KeyCode.BACK_SPACE && model.drawingProperty().get() != null) {
@@ -563,16 +674,23 @@ public final class EditorScreen implements Screen {
     }
 
     private void toggleFullscreen() {
-        if (root.getScene() != null && root.getScene().getWindow() instanceof Stage stage) {
-            boolean target = !stage.isFullScreen();
-            stage.setFullScreen(target);
-            enteredFullscreen = target;
-            fullscreenButton.setSelected(target);
-            fullscreenButton.setGraphic(new FontIcon(target ? MaterialDesignF.FULLSCREEN_EXIT : MaterialDesignF.FULLSCREEN));
-            updateControls();
-        } else {
-            fullscreenButton.setSelected(false);
+        if (attachedStage != null) {
+            attachedStage.setFullScreen(!attachedStage.isFullScreen());
         }
+        syncFullscreen();
+    }
+
+    /** The toggle, its icon and tooltip follow the window's full-screen state. */
+    private void syncFullscreen() {
+        if (fullscreenButton == null) {
+            return;
+        }
+        boolean full = attachedStage != null && attachedStage.isFullScreen();
+        fullscreenButton.setDisable(attachedStage == null);
+        fullscreenButton.setSelected(full);
+        fullscreenButton.setGraphic(new FontIcon(full ? MaterialDesignF.FULLSCREEN_EXIT : MaterialDesignF.FULLSCREEN));
+        fullscreenButton.setTooltip(new Tooltip(messages.get(full ? "editor.header.exitFullscreen"
+                : "editor.header.fullscreen")));
     }
 
     private void onCloseRequest(WindowEvent e) {
@@ -583,7 +701,7 @@ public final class EditorScreen implements Screen {
 
     @Override
     public boolean confirmLeave() {
-        if (model == null || model.readOnly() || !model.dirtyProperty().get()) {
+        if (trashed || model == null || model.readOnly() || !model.dirtyProperty().get()) {
             return true;
         }
         ButtonType leave = new ButtonType(messages.get("editor.leave"), ButtonBar.ButtonData.OK_DONE);
@@ -603,21 +721,23 @@ public final class EditorScreen implements Screen {
 
     @Override
     public void dispose() {
+        disposed = true;
         attach(null);
         if (view != null) {
             view.dispose();
         }
         if (model != null) {
             model.stopTimers();
+            model.paletteProperty().unbind();
             if (phases != null) {
                 model.phaseModeProperty().unbindBidirectional(phases);
             }
-            if (model.dirtyProperty().get() && !model.readOnly()) {
-                KEPT.put(model.panelId(), model.session());
+            if (translucent != null) {
+                model.translucentProperty().unbindBidirectional(translucent);
             }
-        }
-        if (enteredFullscreen && root.getScene() != null && root.getScene().getWindow() instanceof Stage stage) {
-            stage.setFullScreen(false);
+            if (model.dirtyProperty().get() && !model.readOnly() && !trashed) {
+                panels.keep(model.panelId(), model.session());
+            }
         }
     }
 }

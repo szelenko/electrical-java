@@ -24,13 +24,13 @@ final class Art {
     }
 
     /** A screw-head terminal: a round head with a cross slot, turned by 30 degrees. */
-    static void screwHead(List<Primitive> out, double x, double y, double r) {
+    static void screwHead(Styles styles, List<Primitive> out, double x, double y, double r) {
         double slot = r * 0.63;
         double c = Math.cos(Math.toRadians(30));
         double s = Math.sin(Math.toRadians(30));
-        out.add(new Primitive.Circle(x, y, r, Styles.SCREW_HEAD));
-        out.add(new Primitive.Line(x - slot * c, y - slot * s, x + slot * c, y + slot * s, Styles.SCREW_SLOT));
-        out.add(new Primitive.Line(x + slot * s, y - slot * c, x - slot * s, y + slot * c, Styles.SCREW_SLOT));
+        out.add(new Primitive.Circle(x, y, r, styles.screwHead));
+        out.add(new Primitive.Line(x - slot * c, y - slot * s, x + slot * c, y + slot * s, styles.screwSlot));
+        out.add(new Primitive.Line(x + slot * s, y - slot * c, x - slot * s, y + slot * c, styles.screwSlot));
     }
 
     static Primitive.Rect rect(double x, double y, double w, double h, double rx, Style style) {

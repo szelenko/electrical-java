@@ -28,7 +28,6 @@ import app.electrical.core.model.CableWire;
 import app.electrical.core.model.CrossSection;
 import app.electrical.core.model.Device;
 import app.electrical.core.model.DeviceStyle;
-import app.electrical.core.model.Element;
 import app.electrical.core.model.InputCable;
 import app.electrical.core.model.ItemColour;
 import app.electrical.core.model.Limits;
@@ -46,8 +45,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 import javafx.geometry.Insets;
-import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
@@ -93,9 +93,7 @@ final class PropertiesPanel extends ScrollPane {
             if (form != null) {
                 form.refresh(now.content());
             }
-            // a selection that vanished is cleared by the model; the form key follows the selection
         });
-        model.phaseModeProperty().addListener(o -> { });
         rebuild();
     }
 
@@ -106,7 +104,8 @@ final class PropertiesPanel extends ScrollPane {
             return;
         }
         if (form != null) {
-            form.flush();
+            // a pending edit of an item that was deleted meanwhile is dropped without a message
+            model.quietly(form::flush);
         }
         formKey = key;
         form = target == null ? new PanelForm() : create(target);
@@ -172,13 +171,14 @@ final class PropertiesPanel extends ScrollPane {
         return button;
     }
 
-    private CommitField text(String label, int max, java.util.function.Consumer<String> commit) {
+    private CommitField text(String label, int max, Consumer<String> commit) {
         CommitField field = new CommitField(label, max, commit);
+        field.guardFocusLoss(model::quietly);
         field.lock(model.readOnly());
         return field;
     }
 
-    private void numeric(String text, java.util.function.IntConsumer then) {
+    private void numeric(String text, IntConsumer then) {
         FormKit.integer(model, text).ifPresent(then);
     }
 
@@ -584,11 +584,12 @@ final class PropertiesPanel extends ScrollPane {
                 warning.setText(unjoined > 0 ? m.get("props.busbar.neutralUnjoined", "n", unjoined) : "");
                 warning.setVisible(unjoined > 0);
                 warning.setManaged(unjoined > 0);
-                List<BusbarIssues.Kind> found2 = model.analysisProperty().get().busbarIssues().getOrDefault(id, List.of());
-                issues.setText(found2.stream().map(k -> "• " + m.get("editor.busbarIssue." + k.key()))
+                // computed from the content shown, so it never lags behind the analysis
+                List<BusbarIssues.Kind> problems = BusbarIssues.live(c).getOrDefault(id, List.of());
+                issues.setText(problems.stream().map(k -> "• " + m.get("editor.busbarIssue." + k.key()))
                         .reduce((a, b) -> a + "\n" + b).orElse(""));
-                issues.setVisible(!found2.isEmpty());
-                issues.setManaged(!found2.isEmpty());
+                issues.setVisible(!problems.isEmpty());
+                issues.setManaged(!problems.isEmpty());
             });
         }
 
@@ -633,9 +634,12 @@ final class PropertiesPanel extends ScrollPane {
                 CableCommands.addCableWire(id(), new CableWire(model.newId(), WireColour.BLUE)),
                 "editor.history.addCableWire"));
         private final Button delete = deleteCable();
+        private final ReasonHint addWireHint = new ReasonHint(addWire);
+        private final ReasonHint deleteHint = new ReasonHint(delete);
         private List<String> wireIds = List.of();
         private final List<Choice<WireColour>> wireChoices = new ArrayList<>();
         private final List<Button> wireDeletes = new ArrayList<>();
+        private final List<ReasonHint> wireDeleteHints = new ArrayList<>();
 
         CableForm(String id, boolean input) {
             this.id = id;
@@ -650,7 +654,7 @@ final class PropertiesPanel extends ScrollPane {
             } else {
                 node.getChildren().addAll(description, load);
             }
-            node.getChildren().addAll(legend, wires, addWire, delete);
+            node.getChildren().addAll(legend, wires, addWireHint, deleteHint);
         }
 
         private String id() {
@@ -682,8 +686,7 @@ final class PropertiesPanel extends ScrollPane {
                 frequency.set(FormKit.decimal(cab.frequencyHundredths(), Limits.SCALE_FREQUENCY));
                 crossSection.set(FormKit.decimal(cab.crossSectionHundredths(), Limits.SCALE_CABLE_CROSS_SECTION));
                 delete.setDisable(model.readOnly() || c.inputCables().size() <= 1);
-                delete.setTooltip(c.inputCables().size() <= 1
-                        ? new javafx.scene.control.Tooltip(m.get("props.cable.deleteLastInput")) : null);
+                deleteHint.set(c.inputCables().size() <= 1 ? m.get("props.cable.deleteLastInput") : null);
             } else {
                 Optional<OutputCable> cable = c.outputCables().stream().filter(x -> x.id().equals(id)).findFirst();
                 if (cable.isEmpty()) {
@@ -704,6 +707,7 @@ final class PropertiesPanel extends ScrollPane {
                 wires.getChildren().clear();
                 wireChoices.clear();
                 wireDeletes.clear();
+                wireDeleteHints.clear();
                 for (int i = 0; i < list.size(); i++) {
                     String wireId = list.get(i).id();
                     int n = i + 1;
@@ -715,15 +719,22 @@ final class PropertiesPanel extends ScrollPane {
                     Button del = FormKit.button(m.get("common.delete"), () -> model.run(
                             CableCommands.removeCableWire(wireId), "editor.history.removeCableWire"));
                     wireChoices.add(choice);
+                    ReasonHint delHint = new ReasonHint(del);
                     wireDeletes.add(del);
-                    wires.getChildren().add(new HBox(8, choice, del));
+                    wireDeleteHints.add(delHint);
+                    wires.getChildren().add(new HBox(8, choice, delHint));
                 }
             }
             for (int i = 0; i < list.size(); i++) {
                 wireChoices.get(i).set(list.get(i).colour());
                 wireDeletes.get(i).setDisable(model.readOnly() || list.size() <= 1);
+                wireDeleteHints.get(i).set(m.get(list.size() <= 1 ? "props.cable.deleteWireLast"
+                        : "props.cable.deleteWire"));
             }
-            addWire.setDisable(model.readOnly() || list.size() >= Limits.MAX_CABLE_WIRES);
+            boolean full = list.size() >= Limits.MAX_CABLE_WIRES;
+            addWire.setDisable(model.readOnly() || full);
+            addWireHint.set(full ? m.get("props.cable.addWireLimit", "max", Limits.MAX_CABLE_WIRES)
+                    : m.get("props.cable.addWireTitle"));
         }
 
         @Override
@@ -785,10 +796,5 @@ final class PropertiesPanel extends ScrollPane {
                 bends.setText(m.get("props.wire.hint", "count", wire.bends().size()));
             }
         }
-    }
-
-    /** The node a screen can place anywhere. */
-    Node asNode() {
-        return this;
     }
 }

@@ -24,6 +24,7 @@ public final class SettingsFile {
     private static final String PALETTE = "theme.palette";
     private static final String LANGUAGE = "language";
     private static final String PHASES = "addElement.phases";
+    private static final String TRANSLUCENT = "editor.translucent";
 
     private final Path file;
 
@@ -49,7 +50,8 @@ public final class SettingsFile {
         Locale language = Messages.SUPPORTED.stream()
                 .filter(l -> l.getLanguage().equals(properties.getProperty(LANGUAGE)))
                 .findFirst().orElse(defaults.language());
-        return new AppSettings(new ThemeChoice(mode, palette), language, parseInt(properties.getProperty(PHASES)));
+        return new AppSettings(new ThemeChoice(mode, palette), language, parseInt(properties.getProperty(PHASES)),
+                Boolean.parseBoolean(properties.getProperty(TRANSLUCENT)));
     }
 
     public void save(AppSettings settings) throws IOException {
@@ -61,6 +63,7 @@ public final class SettingsFile {
         properties.setProperty(PALETTE, settings.theme().palette().name());
         properties.setProperty(LANGUAGE, settings.language().getLanguage());
         properties.setProperty(PHASES, Integer.toString(settings.addElementPhases()));
+        properties.setProperty(TRANSLUCENT, Boolean.toString(settings.translucent()));
         Path directory = file.toAbsolutePath().getParent();
         Files.createDirectories(directory);
         removeStaleTempFiles(directory);

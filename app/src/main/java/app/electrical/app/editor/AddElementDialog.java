@@ -9,17 +9,22 @@ import app.electrical.core.model.Phases;
 import app.electrical.core.model.Row;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.function.Supplier;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
+import javafx.scene.control.Button;
+import javafx.scene.control.ButtonBar;
 import javafx.scene.control.ButtonType;
+import javafx.scene.control.ContentDisplay;
 import javafx.scene.control.Dialog;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
+import javafx.scene.control.Tooltip;
 import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
@@ -45,11 +50,11 @@ final class AddElementDialog extends Dialog<Void> {
     AddElementDialog(EditorModel model, Window owner) {
         this.model = model;
         this.m = model.messages();
-        this.thumbnails = new Thumbnails(m);
+        this.thumbnails = new Thumbnails(m, model.paletteProperty().get());
         initOwner(owner);
         setTitle(m.get("editor.addDialog.title"));
         getDialogPane().getButtonTypes().add(new ButtonType(m.get("editor.addDialog.close"),
-                javafx.scene.control.ButtonBar.ButtonData.CANCEL_CLOSE));
+                ButtonBar.ButtonData.CANCEL_CLOSE));
         ScrollPane scroll = new ScrollPane(body);
         scroll.setFitToWidth(true);
         scroll.setPrefViewportWidth(760);
@@ -81,7 +86,7 @@ final class AddElementDialog extends Dialog<Void> {
         body.getChildren().add(new HBox(8, modeLabel, one, three));
         List<Card> cards = cards();
         for (Group group : Group.values()) {
-            Label heading = new Label(m.get("editor.addDialog.groups." + group.name().toLowerCase(java.util.Locale.ROOT)));
+            Label heading = new Label(m.get("editor.addDialog.groups." + group.name().toLowerCase(Locale.ROOT)));
             heading.getStyleClass().add("title-4");
             FlowPane flow = new FlowPane(10, 10);
             for (Card card : cards) {
@@ -93,13 +98,12 @@ final class AddElementDialog extends Dialog<Void> {
         }
     }
 
+    /** A card is a button, so it is reachable and activated with the keyboard; a card with a reason is disabled. */
     private Node view(Card card) {
         VBox box = new VBox(4);
         box.setAlignment(Pos.TOP_CENTER);
         box.setPadding(new Insets(8));
         box.setPrefWidth(150);
-        box.getStyleClass().add("add-card");
-        box.setId("add-" + card.id());
         Label name = new Label(card.name());
         name.setStyle("-fx-font-weight: bold;");
         box.getChildren().addAll(card.picture().get(), name);
@@ -113,20 +117,26 @@ final class AddElementDialog extends Dialog<Void> {
             label.setWrapText(true);
             label.getStyleClass().add("error-text");
             box.getChildren().add(label);
-            box.setOpacity(0.55);
         });
-        javafx.scene.control.Tooltip.install(box, new javafx.scene.control.Tooltip(card.reason().orElse(card.title())));
-        box.setOnMouseClicked(e -> {
-            if (card.reason().isPresent()) {
-                return;
-            }
-            card.add().run();
-            setResult(null);
-            close();
-        });
-        box.setStyle("-fx-border-color: -color-border-default; -fx-border-radius: 6; -fx-cursor: "
-                + (card.reason().isPresent() ? "default" : "hand") + ";");
-        return box;
+        Button button = new Button();
+        button.setGraphic(box);
+        button.setContentDisplay(ContentDisplay.GRAPHIC_ONLY);
+        button.getStyleClass().add("add-card");
+        button.setId("add-" + card.id());
+        button.setStyle("-fx-background-color: transparent; -fx-padding: 0; -fx-border-color: -color-border-default; "
+                + "-fx-border-radius: 6;");
+        if (card.reason().isPresent()) {
+            // the reason is written on the card itself (a disabled node shows no tooltip)
+            button.setDisable(true);
+        } else {
+            button.setTooltip(new Tooltip(card.title()));
+            button.setOnAction(e -> {
+                card.add().run();
+                setResult(null);
+                close();
+            });
+        }
+        return button;
     }
 
     private List<Card> cards() {

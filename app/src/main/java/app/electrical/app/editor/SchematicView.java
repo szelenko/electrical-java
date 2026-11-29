@@ -1,6 +1,8 @@
 package app.electrical.app.editor;
 
+import app.electrical.core.editor.BusbarIssues;
 import app.electrical.core.editor.ItemRef;
+import app.electrical.core.editor.Routes;
 import app.electrical.core.geometry.BlockBox;
 import app.electrical.core.geometry.BusbarBox;
 import app.electrical.core.geometry.CableBox;
@@ -22,6 +24,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import javafx.animation.PauseTransition;
 import javafx.beans.property.ObjectProperty;
@@ -35,7 +38,9 @@ import javafx.scene.Group;
 import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.Tooltip;
+import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
+import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.Background;
 import javafx.scene.layout.BackgroundFill;
 import javafx.scene.layout.Region;
@@ -103,6 +108,8 @@ public final class SchematicView extends Region {
     private EditorModel.Snapshot committed;
     private Drawing shown;
     private PanelContent shownContent;
+    private PanelContent busbarsOf;
+    private Set<String> invalidBusbars = Set.of();
     private boolean previewing;
     private boolean gestureActive;
     private boolean needsFit = true;
@@ -145,7 +152,7 @@ public final class SchematicView extends Region {
         cacheTimer.setOnFinished(e -> world.setCache(false));
         gestures = new CanvasGestures(this, model);
         modifierFilter = e -> {
-            if (e.getCode() == javafx.scene.input.KeyCode.CONTROL || e.getCode() == javafx.scene.input.KeyCode.META) {
+            if (e.getCode() == KeyCode.CONTROL || e.getCode() == KeyCode.META) {
                 gestures.modifierChanged(e.isControlDown() || e.isMetaDown());
             }
         };
@@ -324,7 +331,6 @@ public final class SchematicView extends Region {
     private void applyCanvas() {
         setBackground(new Background(new BackgroundFill(Color.web(palette.get().canvas()), null, null)));
         Color selection = Color.web(palette.get().selection());
-        Color error = Color.web(palette.get().error());
         rubber.setStroke(selection);
         startRing.setStroke(selection);
     }
@@ -459,26 +465,52 @@ public final class SchematicView extends Region {
         return null;
     }
 
+    /** The busbars with a problem in the shown content, computed live (also while a drag previews another count). */
+    private Set<String> invalidBusbars() {
+        if (busbarsOf != shownContent) {
+            busbarsOf = shownContent;
+            invalidBusbars = BusbarIssues.live(shownContent).keySet();
+        }
+        return invalidBusbars;
+    }
+
+    /** What the decoration of a wire depends on (read once per refresh). */
+    private record WireLook(Set<String> focused, Set<ItemRef> invalid, ItemRef selected, boolean casing,
+                            Color selection, Color error) {
+    }
+
+    private WireLook wireLook(Set<ItemRef> invalid) {
+        SchematicPalette p = palette.get();
+        return new WireLook(model.focusedWiresProperty().get(), invalid, model.selectionProperty().get(),
+                // a dark theme gives every wire a thin light casing (50 % opacity) so the wires stay visible
+                p.equals(SchematicPalette.DARK), Color.web(p.selection()), Color.web(p.error()));
+    }
+
+    private Set<ItemRef> invalidItems() {
+        Set<ItemRef> invalid = new HashSet<>(model.analysisProperty().get().violationItems());
+        for (String id : invalidBusbars()) {
+            invalid.add(new ItemRef(ItemRef.Kind.BUSBAR, id));
+        }
+        return invalid;
+    }
+
     /** Rebuilds the selection and violation outlines and the wire decorations (cheap; no part is rebuilt). */
     void refreshOverlays() {
         if (shown == null) {
             return;
         }
-        SchematicPalette p = palette.get();
-        Color selection = Color.web(p.selection());
-        Color error = Color.web(p.error());
+        Set<ItemRef> invalid = invalidItems();
+        WireLook look = wireLook(invalid);
         outlines.getChildren().clear();
-        EditorModel.Analysis analysis = model.analysisProperty().get();
-        Set<ItemRef> invalid = new HashSet<>(analysis.violationItems());
         for (ItemRef ref : invalid) {
-            Rectangle r = outline(ref, error, true);
+            Rectangle r = outline(ref, look.error(), true);
             if (r != null) {
                 outlines.getChildren().add(r);
             }
         }
-        ItemRef sel = model.selectionProperty().get();
+        ItemRef sel = look.selected();
         if (sel != null) {
-            Rectangle r = outline(sel, selection, false);
+            Rectangle r = outline(sel, look.selection(), false);
             if (r != null) {
                 outlines.getChildren().add(r);
             }
@@ -491,16 +523,13 @@ public final class SchematicView extends Region {
             }
         }
         wireExtras.clear();
-        Set<String> focused = model.focusedWiresProperty().get();
         Map<String, Wire> byId = new HashMap<>();
         for (Wire w : shownContent.wires()) {
             byId.put(w.id(), w);
         }
-        Set<String> decorated = new HashSet<>(focused);
-        // a dark theme gives every wire a thin light casing (50 % opacity) so the wires stay visible
-        boolean casing = palette.get().equals(SchematicPalette.DARK);
-        if (casing) {
-            byId.keySet().forEach(decorated::add);
+        Set<String> decorated = new HashSet<>(look.focused());
+        if (look.casing()) {
+            decorated.addAll(byId.keySet());
         }
         invalid.stream().filter(r -> r.kind() == ItemRef.Kind.WIRE).forEach(r -> decorated.add(r.id()));
         if (sel != null && sel.kind() == ItemRef.Kind.WIRE) {
@@ -508,42 +537,76 @@ public final class SchematicView extends Region {
         }
         for (String id : decorated) {
             Wire wire = byId.get(id);
-            Node node = nodes.get(Part.Kind.WIRE + ":" + id);
-            if (wire == null || !(node instanceof Group group)) {
-                continue;
+            if (wire != null) {
+                decorate(wire, look);
             }
-            var points = Terminals.wirePolyline(shown.layout(), wire);
-            if (points.isEmpty()) {
-                continue;
+        }
+    }
+
+    /** Adds the decoration of one wire (casing, focus halo, selection / violation highlight) under its drawing. */
+    private void decorate(Wire wire, WireLook look) {
+        String id = wire.id();
+        Node node = nodes.get(Part.Kind.WIRE + ":" + id);
+        if (!(node instanceof Group group)) {
+            return;
+        }
+        var points = Terminals.wirePolyline(shown.layout(), wire);
+        if (points.isEmpty()) {
+            return;
+        }
+        Group extra = new Group();
+        double width = Styles.wireWidth(wire.crossSection());
+        if (look.casing()) {
+            Path outline = PartNodes.path(PathCommand.rounded(points.get()));
+            outline.setStroke(Color.web(palette.get().casing(), 0.5));
+            outline.setStrokeWidth(width + CASING_EXTRA);
+            outline.setStrokeLineJoin(StrokeLineJoin.ROUND);
+            extra.getChildren().add(outline);
+        }
+        Path path = PartNodes.path(PathCommand.rounded(points.get()));
+        path.setStrokeLineJoin(StrokeLineJoin.ROUND);
+        if (look.focused().contains(id)) {
+            Path halo = PartNodes.path(PathCommand.rounded(points.get()));
+            halo.setStroke(Color.web(Colours.SHORT_CIRCUIT_HALO, HALO_OPACITY));
+            halo.setStrokeWidth(width + WIRE_FOCUS_EXTRA);
+            halo.setStrokeLineJoin(StrokeLineJoin.ROUND);
+            extra.getChildren().add(halo);
+        }
+        ItemRef sel = look.selected();
+        boolean bad = look.invalid().contains(new ItemRef(ItemRef.Kind.WIRE, id));
+        if (bad || (sel != null && sel.kind() == ItemRef.Kind.WIRE && sel.id().equals(id))) {
+            Color base = bad ? look.error() : look.selection();
+            path.setStroke(new Color(base.getRed(), base.getGreen(), base.getBlue(), 0.45));
+            path.setStrokeWidth(width + WIRE_HIGHLIGHT_EXTRA);
+            extra.getChildren().add(path);
+        }
+        extra.setMouseTransparent(true);
+        group.getChildren().add(0, extra);
+        wireExtras.put(id, extra);
+    }
+
+    /**
+     * Shows one wire with other bends (a bend drag) without rebuilding the rest of the drawing: only the drawing of
+     * that wire and its decoration are replaced; the layout is the committed one (a bend never moves it).
+     */
+    void previewWire(Part part, PanelContent content) {
+        previewing = true;
+        gestureActive = true;
+        shownContent = content;
+        String key = part.kind() + ":" + part.id();
+        Node old = nodes.get(key);
+        Node node = PartNodes.of(part);
+        nodes.put(key, node);
+        parts.put(key, part);
+        wireExtras.remove(part.id());
+        int at = under.getChildren().indexOf(old);
+        if (at >= 0) {
+            under.getChildren().set(at, node);
+        }
+        for (Wire wire : content.wires()) {
+            if (wire.id().equals(part.id())) {
+                decorate(wire, wireLook(invalidItems()));
             }
-            Group extra = new Group();
-            double width = Styles.wireWidth(wire.crossSection());
-            if (casing) {
-                Path outline = PartNodes.path(PathCommand.rounded(points.get()));
-                outline.setStroke(Color.web(palette.get().casing(), 0.5));
-                outline.setStrokeWidth(width + CASING_EXTRA);
-                outline.setStrokeLineJoin(StrokeLineJoin.ROUND);
-                extra.getChildren().add(outline);
-            }
-            Path path = PartNodes.path(PathCommand.rounded(points.get()));
-            path.setStrokeLineJoin(StrokeLineJoin.ROUND);
-            if (focused.contains(id)) {
-                Path halo = PartNodes.path(PathCommand.rounded(points.get()));
-                halo.setStroke(Color.web(Colours.SHORT_CIRCUIT_HALO, HALO_OPACITY));
-                halo.setStrokeWidth(width + WIRE_FOCUS_EXTRA);
-                halo.setStrokeLineJoin(StrokeLineJoin.ROUND);
-                extra.getChildren().add(halo);
-            }
-            boolean bad = invalid.contains(new ItemRef(ItemRef.Kind.WIRE, id));
-            if (bad || (sel != null && sel.kind() == ItemRef.Kind.WIRE && sel.id().equals(id))) {
-                Color base = bad ? error : selection;
-                path.setStroke(new Color(base.getRed(), base.getGreen(), base.getBlue(), 0.45));
-                path.setStrokeWidth(width + WIRE_HIGHLIGHT_EXTRA);
-                extra.getChildren().add(path);
-            }
-            extra.setMouseTransparent(true);
-            group.getChildren().add(0, extra);
-            wireExtras.put(id, extra);
         }
     }
 
@@ -580,7 +643,7 @@ public final class SchematicView extends Region {
         startRing.setCenterX(start.get().x());
         startRing.setCenterY(start.get().y());
         startRing.setVisible(true);
-        rubber.setStroke(Color.web(app.electrical.core.geometry.Colours.of(d.colour())));
+        rubber.setStroke(Color.web(Colours.of(d.colour())));
         List<Double> points = new ArrayList<>();
         points.add((double) start.get().x());
         points.add((double) start.get().y());
@@ -591,7 +654,7 @@ public final class SchematicView extends Region {
             last = b;
         }
         if (pointer != null) {
-            Pt end = app.electrical.core.editor.Routes.snapToAxis(last, pointer);
+            Pt end = Routes.snapToAxis(last, pointer);
             points.add((double) end.x());
             points.add((double) end.y());
         }
@@ -606,7 +669,7 @@ public final class SchematicView extends Region {
         if (target instanceof Target.Background) {
             target = null;
         }
-        if (java.util.Objects.equals(target, hovered)) {
+        if (Objects.equals(target, hovered)) {
             return;
         }
         hovered = target;
@@ -680,7 +743,7 @@ public final class SchematicView extends Region {
     }
 
     /** The target under a mouse event. */
-    Target targetOf(javafx.scene.input.MouseEvent e) {
+    Target targetOf(MouseEvent e) {
         Object picked = e.getTarget();
         Node node = picked instanceof Node n ? n : null;
         while (node != null && node != this) {

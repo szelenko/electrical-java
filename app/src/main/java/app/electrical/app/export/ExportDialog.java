@@ -143,15 +143,6 @@ public final class ExportDialog extends Dialog<Void> {
         });
     }
 
-    /**
-     * @param drawingSize ignored: the size is computed from the saved panel (kept for the editor's call until it
-     *                    uses the constructor without it)
-     */
-    public ExportDialog(Messages messages, Window owner, StoredPanel saved, PageGeometry.Size drawingSize,
-                        SaveFirst saveFirst, Consumer<String> onDone) {
-        this(messages, owner, saved, saveFirst, onDone);
-    }
-
     private Label note(String id, String key, boolean error) {
         Label label = new Label(messages.get(key));
         label.setId(id);

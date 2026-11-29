@@ -10,6 +10,7 @@ import app.electrical.core.editor.ContentIndex;
 import app.electrical.core.editor.ElementCommands;
 import app.electrical.core.editor.ItemRef;
 import app.electrical.core.editor.Placement;
+import app.electrical.core.editor.Rejection;
 import app.electrical.core.editor.Routes;
 import app.electrical.core.editor.WireCommands;
 import app.electrical.core.editor.WireDefaults;
@@ -19,7 +20,9 @@ import app.electrical.core.geometry.ElementBox;
 import app.electrical.core.geometry.Geometry;
 import app.electrical.core.geometry.Layout;
 import app.electrical.core.geometry.Pt;
+import app.electrical.core.geometry.SchematicArt;
 import app.electrical.core.geometry.Terminals;
+import app.electrical.core.model.Busbar;
 import app.electrical.core.model.BusbarCoverage;
 import app.electrical.core.model.Endpoint;
 import app.electrical.core.model.Limits;
@@ -27,6 +30,7 @@ import app.electrical.core.model.PanelContent;
 import app.electrical.core.model.RailItem;
 import app.electrical.core.model.Row;
 import app.electrical.core.model.Wire;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -84,6 +88,8 @@ final class CanvasGestures {
         // busbar edge
         int count;
         boolean hasPreview;
+        /** Counts the previews asked for; a drawing that arrives for an older one is dropped. */
+        int previewSeq;
     }
 
     private final SchematicView view;
@@ -240,7 +246,7 @@ final class CanvasGestures {
                 return;
             }
             if (c.wires().size() >= Limits.MAX_WIRES) {
-                model.say(EditorTexts.rejection(messages, app.electrical.core.editor.Rejection.LIMIT, "wires"), true);
+                model.say(EditorTexts.rejection(messages, Rejection.LIMIT, "wires"), true);
                 return;
             }
             model.drawingProperty().set(new EditorModel.WireDrawing(ep, List.of(),
@@ -297,7 +303,7 @@ final class CanvasGestures {
         if (p.equals(last)) {
             return;
         }
-        List<Pt> next = new java.util.ArrayList<>(d.bends());
+        List<Pt> next = new ArrayList<>(d.bends());
         next.add(p);
         model.drawingProperty().set(new EditorModel.WireDrawing(d.start(), next, d.colour(), d.startedOn()));
     }
@@ -357,9 +363,12 @@ final class CanvasGestures {
         CommandResult result = model.preview(WireCommands.moveBend(g.wireId, g.bendIndex, g.to));
         view.beginGesture();
         if (result instanceof CommandResult.Applied applied) {
-            view.preview(model.drawingOf(applied.content()), applied.content());
+            // a bend never moves the layout: only the dragged wire is drawn again
+            boolean shortCircuit = model.analysisProperty().get().shortCircuitWires().contains(g.wireId);
             for (Wire wire : applied.content().wires()) {
                 if (wire.id().equals(g.wireId)) {
+                    SchematicArt.wirePart(layout(), wire, shortCircuit)
+                            .ifPresent(part -> view.previewWire(part, applied.content()));
                     view.moveBendHandles(wire.bends().stream().map(b -> new Pt(b.x(), b.y())).toList());
                 }
             }
@@ -369,7 +378,7 @@ final class CanvasGestures {
     /** The covered count nearest to the pointer, within 2..the adjacent free devices; previews it. */
     private void dragEdge(Gesture g, Pt u) {
         PanelContent c = content();
-        Optional<ContentIndex.OnRail<app.electrical.core.model.Busbar>> found = ContentIndex.of(c).busbar(g.id);
+        Optional<ContentIndex.OnRail<Busbar>> found = ContentIndex.of(c).busbar(g.id);
         if (found.isEmpty()) {
             return;
         }
@@ -414,9 +423,10 @@ final class CanvasGestures {
         view.beginGesture();
         if (result instanceof CommandResult.Applied applied && !applied.content().equals(c)) {
             g.hasPreview = true;
-            view.preview(model.drawingOf(applied.content()), applied.content());
+            previewLater(g, applied.content());
         } else {
             g.hasPreview = false;
+            g.previewSeq++;
             view.showCommitted();
         }
     }
@@ -463,6 +473,7 @@ final class CanvasGestures {
             g.error = messages.get(target == null
                     ? (g.row ? "editor.canvas.dragToRow" : "editor.canvas.dragToRail")
                     : (g.row ? "editor.canvas.rowBlockToRail" : "editor.canvas.railItemToRow"));
+            g.previewSeq++;
             view.showCommitted();
             view.showGhost(u.x() - g.grabDx, u.y() - h / 2.0, w, h, false);
             view.hintProperty().set(g.error);
@@ -478,8 +489,9 @@ final class CanvasGestures {
         boolean ok = outcome instanceof CommandResult.Applied;
         g.error = outcome instanceof CommandResult.Rejected r ? EditorTexts.rejection(messages, r) : null;
         if (outcome instanceof CommandResult.Applied applied && !copy && !applied.content().equals(c)) {
-            view.preview(model.drawingOf(applied.content()), applied.content());
+            previewLater(g, applied.content());
         } else {
+            g.previewSeq++;
             view.showCommitted();
         }
         if (!ok || copy) {
@@ -488,6 +500,16 @@ final class CanvasGestures {
             view.hideGhost();
         }
         view.hintProperty().set(g.error);
+    }
+
+    /** Draws the preview of a content off the FX thread and shows it when it is still the latest one asked for. */
+    private void previewLater(Gesture g, PanelContent content) {
+        int seq = ++g.previewSeq;
+        model.drawingOfLater(content, drawing -> {
+            if (gesture == g && g.previewSeq == seq) {
+                view.preview(drawing, content);
+            }
+        });
     }
 
     private Command dropCommand(Gesture g, Drop target, boolean copy) {

@@ -2,8 +2,10 @@ package app.electrical.app.settings;
 
 import app.electrical.app.Background;
 import java.util.Locale;
+import javafx.beans.property.BooleanProperty;
 import javafx.beans.property.IntegerProperty;
 import javafx.beans.property.ObjectProperty;
+import javafx.beans.property.SimpleBooleanProperty;
 import javafx.beans.property.SimpleIntegerProperty;
 import javafx.beans.property.SimpleObjectProperty;
 
@@ -18,6 +20,7 @@ public final class SettingsModel {
     private final ObjectProperty<ThemeChoice> theme;
     private final ObjectProperty<Locale> language;
     private final IntegerProperty addElementPhases;
+    private final BooleanProperty translucent;
 
     public SettingsModel(SettingsFile file, Background background) {
         this.file = file;
@@ -26,9 +29,11 @@ public final class SettingsModel {
         theme = new SimpleObjectProperty<>(loaded.theme());
         language = new SimpleObjectProperty<>(loaded.language());
         addElementPhases = new SimpleIntegerProperty(loaded.addElementPhases());
+        translucent = new SimpleBooleanProperty(loaded.translucent());
         theme.addListener(o -> save());
         language.addListener(o -> save());
         addElementPhases.addListener(o -> save());
+        translucent.addListener(o -> save());
     }
 
     public ObjectProperty<ThemeChoice> themeProperty() {
@@ -44,8 +49,14 @@ public final class SettingsModel {
         return addElementPhases;
     }
 
+    /** The translucent mode of the editor. */
+    public BooleanProperty translucentProperty() {
+        return translucent;
+    }
+
     private void save() {
-        AppSettings snapshot = new AppSettings(theme.get(), language.get(), addElementPhases.get());
+        AppSettings snapshot = new AppSettings(theme.get(), language.get(), addElementPhases.get(),
+                translucent.get());
         background.run(() -> {
             file.save(snapshot);
             return snapshot;

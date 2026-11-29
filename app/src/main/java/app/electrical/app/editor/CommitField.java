@@ -17,6 +17,7 @@ final class CommitField extends VBox {
     private final Label counter = new Label();
     private final Consumer<String> onCommit;
     private final int maxLength;
+    private Consumer<Runnable> focusGuard = Runnable::run;
     private String value = "";
 
     /** @param maxLength limit in code points, or 0 for none (no counter) */
@@ -35,7 +36,7 @@ final class CommitField extends VBox {
         }
         field.focusedProperty().addListener((o, was, now) -> {
             if (!now) {
-                commit();
+                focusGuard.accept(this::commit);
             }
         });
         field.setOnAction(e -> commit());
@@ -74,6 +75,11 @@ final class CommitField extends VBox {
     void set(String model) {
         value = model;
         field.setText(model);
+    }
+
+    /** Runs the commit of a focus loss through {@code guard} (the item may have been deleted meanwhile). */
+    void guardFocusLoss(Consumer<Runnable> guard) {
+        focusGuard = guard;
     }
 
     void lock(boolean disabled) {

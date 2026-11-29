@@ -4,19 +4,21 @@ import app.electrical.core.model.Busbar;
 import app.electrical.core.model.BusbarCoverage;
 import app.electrical.core.model.BusbarType;
 import app.electrical.core.model.Device;
+import app.electrical.core.model.Element;
+import app.electrical.core.model.Limits;
 import app.electrical.core.model.PanelContent;
 import app.electrical.core.model.Rail;
-import app.electrical.core.validation.Violation;
+import app.electrical.core.model.RailItem;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.Set;
 
 /**
- * Busbar problems found live (the web {@code busbarIssues}), derived from the validator's violations so the rules have
- * one home, and the non-blocking unjoined-neutral warning of an {@code L3} busbar.
+ * Busbar problems found live from the content (the web {@code busbarIssues}), and the non-blocking unjoined-neutral
+ * warning of an {@code L3} busbar.
  */
 public final class BusbarIssues {
 
@@ -37,44 +39,73 @@ public final class BusbarIssues {
         }
     }
 
-    private static final Pattern BUSBAR_PATH = Pattern.compile("content\\.rails\\[(\\d+)]\\.busbars\\[(\\d+)]");
-
     private BusbarIssues() {
     }
 
-    /** Issues by busbar id (only busbars with a problem). */
-    public static Map<String, List<Kind>> of(PanelContent content, List<Violation> violations) {
+    /**
+     * The problems of every busbar of the content computed directly (the web {@code busbarIssues} /
+     * {@code invalidBusbarIds}): the coverage of a rail is walked even when the rail has overlap or fit violations, so
+     * the live highlight and the busbar form never go stale. Only busbars with a problem are in the map.
+     */
+    public static Map<String, List<Kind>> live(PanelContent content) {
         Map<String, List<Kind>> out = new HashMap<>();
-        for (Violation v : violations) {
-            Matcher m = BUSBAR_PATH.matcher(v.path());
-            Kind kind = kindOf(v.code());
-            if (kind == null || !m.find()) {
+        for (Rail rail : content.rails()) {
+            if (rail.busbars().isEmpty()) {
                 continue;
             }
-            int rail = Integer.parseInt(m.group(1));
-            int bar = Integer.parseInt(m.group(2));
-            if (rail < content.rails().size() && bar < content.rails().get(rail).busbars().size()) {
-                out.computeIfAbsent(content.rails().get(rail).busbars().get(bar).id(), k -> new ArrayList<>())
-                        .add(kind);
+            List<RailItem> items = BusbarCoverage.railItems(rail);
+            Set<String> covered = new HashSet<>();
+            for (Busbar busbar : rail.busbars()) {
+                List<Kind> kinds = issuesOf(rail, busbar, items, covered);
+                if (!kinds.isEmpty()) {
+                    out.put(busbar.id(), kinds);
+                }
             }
         }
         return out;
     }
 
-    private static Kind kindOf(String code) {
-        return switch (code) {
-            case "value.out_of_range" -> Kind.COUNT;
-            case "busbar.anchor_missing" -> Kind.ANCHOR_MISSING;
-            case "busbar.anchor_not_device" -> Kind.ANCHOR_ATS;
-            case "busbar.anchor_has_coil" -> Kind.ANCHOR_COIL;
-            case "busbar.too_few" -> Kind.TOO_FEW;
-            case "busbar.foreign_item" -> Kind.NOT_DEVICE;
-            case "busbar.gap" -> Kind.GAP;
-            case "busbar.coil_device" -> Kind.COIL_DEVICE;
-            case "busbar.mixed_sides" -> Kind.MIXED_SWAP;
-            case "busbar.already_covered" -> Kind.OVERLAP;
-            default -> null;
-        };
+    private static List<Kind> issuesOf(Rail rail, Busbar busbar, List<RailItem> items, Set<String> covered) {
+        List<Kind> kinds = new ArrayList<>();
+        boolean countOk = busbar.count() >= Limits.MIN_BUSBAR_COUNT && busbar.count() <= Limits.MAX_BUSBAR_COUNT;
+        if (!countOk) {
+            kinds.add(Kind.COUNT);
+        }
+        Element anchor = null;
+        for (Element element : rail.elements()) {
+            if (element.id().equals(busbar.firstElementId())) {
+                anchor = element;
+                break;
+            }
+        }
+        if (anchor == null) {
+            kinds.add(Kind.ANCHOR_MISSING);
+        } else if (!(anchor instanceof Device)) {
+            kinds.add(Kind.ANCHOR_ATS);
+        } else if (((Device) anchor).hasCoil()) {
+            kinds.add(Kind.ANCHOR_COIL);
+        }
+        if (!(anchor instanceof Device device) || device.hasCoil() || !countOk) {
+            return kinds;
+        }
+        BusbarCoverage.Result cover = BusbarCoverage.walk(items, busbar);
+        switch (cover.reason()) {
+            case TOO_FEW -> kinds.add(Kind.TOO_FEW);
+            case FOREIGN_ITEM -> kinds.add(Kind.NOT_DEVICE);
+            case GAP -> kinds.add(Kind.GAP);
+            case COIL_DEVICE -> kinds.add(Kind.COIL_DEVICE);
+            case MIXED_SIDES -> kinds.add(Kind.MIXED_SWAP);
+            case NONE, ANCHOR_MISSING -> { }
+        }
+        // like the validator, only the valid prefix takes part in the clash check
+        boolean clash = false;
+        for (Device item : cover.devices()) {
+            clash |= !covered.add(item.id());
+        }
+        if (clash) {
+            kinds.add(Kind.OVERLAP);
+        }
+        return kinds;
     }
 
     /** Devices whose N pole stays unjoined on an {@code L3} busbar (a warning, not a violation). */

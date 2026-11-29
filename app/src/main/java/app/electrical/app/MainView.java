@@ -11,16 +11,21 @@ import app.electrical.app.settings.Appearance;
 import app.electrical.app.settings.AppearanceMenu;
 import app.electrical.core.storage.PanelStore;
 import java.util.Locale;
+import javafx.beans.property.BooleanProperty;
+import javafx.beans.property.IntegerProperty;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
+import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
+import javafx.stage.Stage;
+import javafx.util.StringConverter;
 import org.kordamp.ikonli.javafx.FontIcon;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignD;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignV;
@@ -36,19 +41,21 @@ final class MainView extends BorderPane {
     private final Messages messages;
     private final Background background;
     private final Appearance appearance;
-    private final javafx.beans.property.IntegerProperty addElementPhases;
+    private final IntegerProperty addElementPhases;
+    private final BooleanProperty translucent;
     private PanelsModel model;
     private Destination destination = Destination.LIST;
     private String editedPanelId = "";
     private Screen screen;
     private Throwable storageFailure;
 
-    MainView(Messages messages, Background background, Appearance appearance,
-             javafx.beans.property.IntegerProperty addElementPhases) {
+    MainView(Messages messages, Background background, Appearance appearance, IntegerProperty addElementPhases,
+             BooleanProperty translucent) {
         this.messages = messages;
         this.background = background;
         this.appearance = appearance;
         this.addElementPhases = addElementPhases;
+        this.translucent = translucent;
         getStyleClass().add("main-view");
         messages.localeProperty().addListener((o, was, now) -> rebuild());
         rebuild();
@@ -90,7 +97,7 @@ final class MainView extends BorderPane {
             case LIST -> new PanelListScreen(messages, model, this::openEditor);
             case TRASH -> new TrashScreen(messages, model);
             case EDITOR -> new EditorScreen(messages, model, background, editedPanelId,
-                    () -> go(Destination.LIST), appearance.schematicPalette(), addElementPhases);
+                    () -> go(Destination.LIST), appearance.schematicPalette(), addElementPhases, translucent);
         };
         setCenter(screen.node());
     }
@@ -101,6 +108,10 @@ final class MainView extends BorderPane {
             return;
         }
         destination = target;
+        if (target != Destination.EDITOR && getScene() != null && getScene().getWindow() instanceof Stage stage) {
+            // the full-screen view belongs to the editor (it survives a language switch, not leaving it)
+            stage.setFullScreen(false);
+        }
         if (model != null) {
             model.clearError();
             // like the online views on mount: read the storage again and start at the first page
@@ -135,7 +146,7 @@ final class MainView extends BorderPane {
         for (ToggleButton button : new ToggleButton[] {panels, trash}) {
             button.setToggleGroup(group);
             // a selected toggle stays selected: re-clicking it must not leave the group without selection
-            button.addEventFilter(javafx.scene.input.MouseEvent.MOUSE_PRESSED, e -> {
+            button.addEventFilter(MouseEvent.MOUSE_PRESSED, e -> {
                 if (button.isSelected()) {
                     e.consume();
                 }
@@ -151,7 +162,7 @@ final class MainView extends BorderPane {
         language.setId("languageBox");
         language.getItems().setAll(Messages.SUPPORTED);
         language.setValue(messages.locale());
-        language.setConverter(new javafx.util.StringConverter<>() {
+        language.setConverter(new StringConverter<>() {
             @Override
             public String toString(Locale locale) {
                 return locale == null ? "" : messages.get("common.languages." + locale.getLanguage());
