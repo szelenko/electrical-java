@@ -7,13 +7,13 @@ import javafx.scene.control.ButtonType;
 import javafx.stage.Window;
 
 /** A localised confirmation dialog. */
-final class Confirm {
+public final class Confirm {
 
     private Confirm() {
     }
 
     /** Shows {@code text} and returns whether the user chose {@code actionLabel}. */
-    static boolean ask(Messages messages, Window owner, String text, String actionLabel) {
+    public static boolean ask(Messages messages, Window owner, String text, String actionLabel) {
         ButtonType action = new ButtonType(actionLabel, ButtonData.OK_DONE);
         ButtonType cancel = new ButtonType(messages.get("common.cancel"), ButtonData.CANCEL_CLOSE);
         Alert alert = new Alert(Alert.AlertType.CONFIRMATION, text, action, cancel);

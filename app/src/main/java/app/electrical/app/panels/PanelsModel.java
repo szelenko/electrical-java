@@ -1,10 +1,13 @@
 package app.electrical.app.panels;
 
 import app.electrical.app.Background;
+import app.electrical.core.model.PanelContent;
 import app.electrical.core.model.StoredPanel;
 import app.electrical.core.storage.PanelListing;
 import app.electrical.core.storage.PanelStore;
 import app.electrical.core.storage.Pagination;
+import app.electrical.core.storage.SaveResult;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.Callable;
@@ -135,7 +138,27 @@ public final class PanelsModel {
         mutate(() -> store.duplicate(id, name), onSuccess, onFailure);
     }
 
+    /** Saves the edited content of a panel off the FX thread (the editor shows the outcome itself). */
+    public void saveContent(String id, PanelContent content,
+                            Consumer<SaveResult> onSuccess,
+                            Consumer<Throwable> onFailure) {
+        background.run(() -> store.saveContent(id, content), onSuccess, onFailure);
+    }
+
     // ---- mutations whose failure is shown on the screen ----
+
+    /** Writes a panel to a file chosen by the user (panel file format). */
+    public void exportPanel(String id, Path target) {
+        screenMutation(() -> {
+            store.exportTo(id, target);
+            return id;
+        });
+    }
+
+    /** Imports a panel file as a new panel; {@code conflictSuffix} is appended to a name that is taken. */
+    public void importPanel(Path source, String conflictSuffix) {
+        screenMutation(() -> store.importPanel(source, conflictSuffix));
+    }
 
     public void moveToTrash(String id) {
         screenMutation(() -> {

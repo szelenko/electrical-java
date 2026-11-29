@@ -7,6 +7,8 @@ import app.electrical.app.panels.PanelsModel;
 import app.electrical.app.panels.Screen;
 import app.electrical.app.panels.StoreErrors;
 import app.electrical.app.panels.TrashScreen;
+import app.electrical.app.settings.Appearance;
+import app.electrical.app.settings.AppearanceMenu;
 import app.electrical.core.storage.PanelStore;
 import java.util.Locale;
 import javafx.geometry.Insets;
@@ -33,15 +35,20 @@ final class MainView extends BorderPane {
 
     private final Messages messages;
     private final Background background;
+    private final Appearance appearance;
+    private final javafx.beans.property.IntegerProperty addElementPhases;
     private PanelsModel model;
     private Destination destination = Destination.LIST;
     private String editedPanelId = "";
     private Screen screen;
     private Throwable storageFailure;
 
-    MainView(Messages messages, Background background) {
+    MainView(Messages messages, Background background, Appearance appearance,
+             javafx.beans.property.IntegerProperty addElementPhases) {
         this.messages = messages;
         this.background = background;
+        this.appearance = appearance;
+        this.addElementPhases = addElementPhases;
         getStyleClass().add("main-view");
         messages.localeProperty().addListener((o, was, now) -> rebuild());
         rebuild();
@@ -82,12 +89,17 @@ final class MainView extends BorderPane {
         screen = switch (destination) {
             case LIST -> new PanelListScreen(messages, model, this::openEditor);
             case TRASH -> new TrashScreen(messages, model);
-            case EDITOR -> new EditorScreen(messages, model, editedPanelId, () -> go(Destination.LIST));
+            case EDITOR -> new EditorScreen(messages, model, background, editedPanelId,
+                    () -> go(Destination.LIST), appearance.schematicPalette(), addElementPhases);
         };
         setCenter(screen.node());
     }
 
     private void go(Destination target) {
+        // an editor with unsaved changes asks before it is left
+        if (screen != null && !screen.confirmLeave()) {
+            return;
+        }
         destination = target;
         if (model != null) {
             model.clearError();
@@ -160,7 +172,7 @@ final class MainView extends BorderPane {
         HBox.setHgrow(spacer, Priority.ALWAYS);
         Label title = new Label(messages.get("app.title"));
         title.getStyleClass().add("title-4");
-        HBox bar = new HBox(12, title, panels, trash, spacer, new Label(messages.get("common.language")), language);
+        HBox bar = new HBox(12, title, panels, trash, spacer, new AppearanceMenu(messages, appearance), new Label(messages.get("common.language")), language);
         bar.setAlignment(Pos.CENTER_LEFT);
         bar.setPadding(new Insets(8, 16, 8, 16));
         bar.getStyleClass().add("nav-bar");

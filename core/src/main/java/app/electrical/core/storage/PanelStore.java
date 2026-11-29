@@ -2,6 +2,7 @@ package app.electrical.core.storage;
 
 import app.electrical.core.format.PanelCodec;
 import app.electrical.core.format.PanelFormatException;
+import app.electrical.core.model.Limits;
 import app.electrical.core.model.Panel;
 import app.electrical.core.model.PanelContent;
 import app.electrical.core.model.PanelMetadata;
@@ -21,12 +22,10 @@ import java.nio.channels.OverlappingFileLockException;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.time.Clock;
 import java.util.ArrayList;
@@ -263,6 +262,58 @@ public final class PanelStore implements AutoCloseable {
         syncDirectory();
     }
 
+    // ---- file exchange ----
+
+    /**
+     * Writes the panel (active or trashed; exported as an active one) to {@code target} in the panel file
+     * format, replacing an existing file atomically.
+     */
+    public synchronized void exportTo(String id, Path target) throws PanelStoreException {
+        StoredPanel current = read(existing(id));
+        StoredPanel exported = new StoredPanel(current.panel(), current.metadata().restored());
+        writeAtomically(target, "export.", PanelCodec.write(exported).getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * Imports a panel file as a new active panel. The id is kept unless a file with it exists (or it is not a
+     * UUID); a name that an active panel already has gets a space and {@code conflictSuffix} (then
+     * {@code conflictSuffix 2}, ...) appended. The name must be valid; the content may have violations (they show in the editor, saving
+     * is refused until fixed). An unreadable file fails with {@link Kind#UNREADABLE}.
+     */
+    public synchronized StoredPanel importPanel(Path source, String conflictSuffix) throws PanelStoreException {
+        StoredPanel loaded = decode(source);
+        String name = PanelNames.normalize(loaded.name());
+        List<Violation> nameViolations = PanelValidator.validateName(name);
+        if (!nameViolations.isEmpty()) {
+            throw PanelStoreException.invalid(nameViolations);
+        }
+        List<Violation> duplicates = PanelValidator.validate(loaded.panel()).stream()
+                .filter(v -> v.code().equals("id.duplicate")).toList();
+        if (!duplicates.isEmpty()) {
+            throw PanelStoreException.invalid(duplicates);
+        }
+        String id = loaded.id();
+        if (!PanelValidator.UUID_PATTERN.matcher(id).matches() || Files.exists(directory.resolve(id + EXTENSION))) {
+            id = UUID.randomUUID().toString();
+        }
+        List<String> taken = list().active().stream().map(p -> PanelNames.uniquenessKey(p.name())).toList();
+        String unique = name;
+        for (int attempt = 1; taken.contains(PanelNames.uniquenessKey(unique)); attempt++) {
+            String suffix = " " + (attempt == 1 ? conflictSuffix : conflictSuffix + " " + attempt);
+            unique = truncate(name, Limits.MAX_PANEL_NAME_LENGTH - suffix.codePointCount(0, suffix.length()))
+                    + suffix;
+        }
+        StoredPanel imported = new StoredPanel(new Panel(id, unique, loaded.panel().content()),
+                PanelMetadata.created(clock.instant()));
+        write(imported);
+        return imported;
+    }
+
+    private static String truncate(String text, int maxCodePoints) {
+        int length = text.codePointCount(0, text.length());
+        return length <= maxCodePoints ? text : text.substring(0, text.offsetByCodePoints(0, Math.max(0, maxCodePoints)));
+    }
+
     // ---- helpers ----
 
     private String checkedName(String rawName) throws PanelStoreException {
@@ -313,6 +364,17 @@ public final class PanelStore implements AutoCloseable {
 
     private StoredPanel read(Path file) throws PanelStoreException {
         String fileName = file.getFileName().toString();
+        StoredPanel stored = decode(file);
+        if (!PanelValidator.UUID_PATTERN.matcher(stored.id()).matches()
+                || !fileName.equals(stored.id() + EXTENSION)) {
+            throw PanelStoreException.unreadable(UnreadableReason.ID_MISMATCH,
+                    "The panel id does not match the file name.", null);
+        }
+        return stored;
+    }
+
+    /** Reads and parses a panel file of any name (bounded, UTF-8, format checks); the id is not checked. */
+    private static StoredPanel decode(Path file) throws PanelStoreException {
         byte[] bytes;
         // a bounded read: never more than the limit + 1 bytes, whatever the file does between a size check and the read
         try (InputStream in = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
@@ -345,11 +407,6 @@ public final class PanelStore implements AutoCloseable {
             };
             throw PanelStoreException.unreadable(reason, e.getMessage(), e);
         }
-        if (!PanelValidator.UUID_PATTERN.matcher(stored.id()).matches()
-                || !fileName.equals(stored.id() + EXTENSION)) {
-            throw PanelStoreException.unreadable(UnreadableReason.ID_MISMATCH,
-                    "The panel id does not match the file name.", null);
-        }
         return stored;
     }
 
@@ -359,34 +416,17 @@ public final class PanelStore implements AutoCloseable {
         if (Files.isSymbolicLink(target)) {
             throw PanelStoreException.io(Operation.WRITE, target + " (symbolic link)", null);
         }
-        byte[] bytes = PanelCodec.write(stored).getBytes(StandardCharsets.UTF_8);
-        Path temp = null;
+        writeAtomically(target, stored.id() + ".", PanelCodec.write(stored).getBytes(StandardCharsets.UTF_8));
+        syncDirectory();
+    }
+
+    /** Writes through a unique temp file next to {@code target} and an atomic move. */
+    private static void writeAtomically(Path target, String tempPrefix, byte[] bytes) throws PanelStoreException {
         try {
-            temp = Files.createTempFile(directory, stored.id() + ".", TEMP_SUFFIX);
-            try (FileChannel channel = FileChannel.open(temp, StandardOpenOption.WRITE,
-                    StandardOpenOption.TRUNCATE_EXISTING)) {
-                ByteBuffer buffer = ByteBuffer.wrap(bytes);
-                while (buffer.hasRemaining()) {
-                    channel.write(buffer);
-                }
-                channel.force(true);
-            }
-            try {
-                Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE);
-            } catch (AtomicMoveNotSupportedException e) {
-                throw new IOException("The file system does not support atomic moves", e);
-            }
+            AtomicFiles.write(target, tempPrefix, TEMP_SUFFIX, bytes);
         } catch (IOException e) {
-            if (temp != null) {
-                try {
-                    Files.deleteIfExists(temp);
-                } catch (IOException suppressed) {
-                    e.addSuppressed(suppressed);
-                }
-            }
             throw PanelStoreException.io(Operation.WRITE, PanelStoreException.detail(target, e), e);
         }
-        syncDirectory();
     }
 
     /** Makes a rename or delete durable (fsync of the directory); not supported everywhere (Windows), so best effort. */

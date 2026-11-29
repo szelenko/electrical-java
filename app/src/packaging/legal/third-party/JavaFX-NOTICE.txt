@@ -1,0 +1,11 @@
+JavaFX (OpenJFX) 27.0.1 - javafx.base, javafx.graphics, javafx.controls
+
+JavaFX is free software, licensed under the GNU General Public License, version 2, with the Classpath Exception
+(GPLv2+CE). The exception permits linking this application with JavaFX without the application itself falling under
+the GPL.
+
+Full licence text and source code: https://openjdk.org/legal/gplv2+ce.html and https://github.com/openjdk/jfx
+The JavaFX modules in this application are the unmodified binaries of the OpenJFX project (https://openjfx.io).
+
+The Java runtime in this image is OpenJDK, licensed under the same GPLv2+CE; its licence texts are in the
+"legal" directory of the runtime (one folder per module).

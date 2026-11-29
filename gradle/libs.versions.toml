@@ -10,6 +10,7 @@ assertj = "3.27.7"
 testfx = "4.0.18"
 monocle = "21.0.2"
 hamcrest = "2.1"
+pdfbox = "3.0.8"
 
 [libraries]
 jackson-databind = { module = "com.fasterxml.jackson.core:jackson-databind", version.ref = "jackson" }
@@ -21,6 +22,7 @@ junit-jupiter = { module = "org.junit.jupiter:junit-jupiter" }
 junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }
 assertj-core = { module = "org.assertj:assertj-core", version.ref = "assertj" }
 testfx-junit5 = { module = "org.testfx:testfx-junit5", version.ref = "testfx" }
+pdfbox = { module = "org.apache.pdfbox:pdfbox", version.ref = "pdfbox" }
 hamcrest = { module = "org.hamcrest:hamcrest", version.ref = "hamcrest" }
 monocle = { module = "org.testfx:openjfx-monocle", version.ref = "monocle" }
 

@@ -8,4 +8,9 @@ public interface Screen {
     Node node();
 
     void dispose();
+
+    /** Asks the user when leaving would lose work; false cancels the navigation. */
+    default boolean confirmLeave() {
+        return true;
+    }
 }

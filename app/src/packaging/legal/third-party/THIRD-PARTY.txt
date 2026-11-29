@@ -1,0 +1,23 @@
+Third-party software bundled with Electrical
+
+Component                                  Version   Licence              Files here
+-----------------------------------------  --------  -------------------  ----------------------------------------
+Apache PDFBox, FontBox, PDFBox IO          3.0.8     Apache-2.0           pdfbox-LICENSE.txt, pdfbox-NOTICE.txt,
+                                                                          fontbox-NOTICE.txt, pdfbox-io-NOTICE.txt
+Apache Commons Logging                     1.4.0     Apache-2.0           commons-logging-LICENSE.txt,
+                                                                          commons-logging-NOTICE.txt
+Jackson (core, annotations, databind)      2.23      Apache-2.0           jackson-LICENSE.txt, jackson-*-NOTICE.txt,
+                                                                          jackson-core-*-LICENSE.txt
+JavaFX (OpenJFX)                           27.0.1    GPLv2 + Classpath    JavaFX-NOTICE.txt
+                                                     Exception
+AtlantaFX                                  3.0.0     MIT                  AtlantaFX-LICENSE.txt
+Ikonli (core, javafx, Material Design      12.4.0    Apache-2.0           ikonli-Apache-2.0-LICENSE.txt
+Icons 2 pack)
+Noto Sans, Noto Sans Math (subset),        -         SIL OFL 1.1          noto-fonts-OFL.txt
+Noto Sans Symbols 2 (subset)
+OpenJDK runtime (jlink image)              25        GPLv2 + Classpath    "legal" directory of the runtime
+                                                     Exception
+
+The Apache-2.0 licence text is in pdfbox-LICENSE.txt (with the notices PDFBox adds), jackson-LICENSE.txt and
+commons-logging-LICENSE.txt. The test libraries (JUnit, AssertJ, TestFX, Monocle, Hamcrest) are not part of the
+distribution.

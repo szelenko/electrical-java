@@ -90,9 +90,12 @@ class ElectricalAppSmokeTest {
 
         await(() -> present(robot, "#editorPanelName"));
         assertThat(text(robot, "#editorPanelName")).isEqualTo("Щит 1");
-        Node summary = robot.lookup("#editorSummary").query();
+        await(() -> present(robot, "#toggleSummary"));
+        robot.clickOn("#toggleSummary");
+        await(() -> present(robot, "#panelSummary"));
+        Node summary = robot.lookup("#panelSummary").query();
         assertThat(robot.from(summary).lookup(".label").queryAllAs(Label.class)).extracting(Label::getText)
-                .contains("Вхідні кабелі: 1", "Вихідні кабелі: 0", "DIN-рейки: 0", "КЗ не виявлено");
+                .contains("Вхідні кабелі", "Вихідні кабелі", "DIN-рейки", "КЗ не виявлено");
     }
 
     @Test

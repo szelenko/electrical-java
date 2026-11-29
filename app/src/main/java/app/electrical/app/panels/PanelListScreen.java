@@ -3,6 +3,11 @@ package app.electrical.app.panels;
 import app.electrical.app.i18n.Messages;
 import app.electrical.core.model.StoredPanel;
 import app.electrical.core.storage.BrokenPanel;
+import app.electrical.core.storage.FileNames;
+import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Locale;
 import java.util.function.Consumer;
 import javafx.beans.InvalidationListener;
 import javafx.geometry.Insets;
@@ -16,13 +21,18 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
+import javafx.stage.FileChooser;
 import org.kordamp.ikonli.javafx.FontIcon;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignC;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignD;
+import org.kordamp.ikonli.materialdesign2.MaterialDesignE;
+import org.kordamp.ikonli.materialdesign2.MaterialDesignI;
 import org.kordamp.ikonli.materialdesign2.MaterialDesignP;
 
 /** The list of active panels: create, open, rename, duplicate, move to trash; pages of 30, newest update first. */
 public final class PanelListScreen implements Screen {
+
+    private static final String JSON_EXTENSION = ".json";
 
     private final Messages messages;
     private final PanelsModel model;
@@ -52,11 +62,17 @@ public final class PanelListScreen implements Screen {
                 }, fail)));
         create.disableProperty().bind(model.loadedProperty().not());
 
+        Button importButton = new Button(messages.get("panels.import"), new FontIcon(MaterialDesignI.IMPORT));
+        importButton.setId("importButton");
+        importButton.setOnAction(e -> importPanel());
+        importButton.disableProperty().bind(model.loadedProperty().not().or(model.busyProperty()));
+        HBox actions = new HBox(8, create, importButton);
+
         ScrollPane scroll = new ScrollPane(rows);
         scroll.setFitToWidth(true);
         scroll.setId("panelListScroll");
         VBox.setVgrow(scroll, Priority.ALWAYS);
-        root.getChildren().addAll(title, create, scroll);
+        root.getChildren().addAll(title, actions, scroll);
 
         model.listingProperty().addListener(refresh);
         model.pageProperty().addListener(refresh);
@@ -124,6 +140,9 @@ public final class PanelListScreen implements Screen {
         duplicate.setOnAction(e -> askName(messages.get("panels.duplicateTitle"), messages.get("panels.home.nameLabel"),
                 messages.get("panels.duplicate"), messages.get("panels.duplicateName", "name", panel.name()),
                 (value, ok, fail) -> model.duplicate(panel.id(), value, ok, fail)));
+        Button export = iconButton(messages.get("panels.export"), new FontIcon(MaterialDesignE.EXPORT),
+                "exportButton");
+        export.setOnAction(e -> exportPanel(panel));
         Button trash = iconButton(messages.get("common.delete"), new FontIcon(MaterialDesignD.DELETE), "trashButton");
         trash.setOnAction(e -> {
             if (Confirm.ask(messages, root.getScene().getWindow(),
@@ -133,9 +152,10 @@ public final class PanelListScreen implements Screen {
         });
         rename.disableProperty().bind(model.busyProperty());
         duplicate.disableProperty().bind(model.busyProperty());
+        export.disableProperty().bind(model.busyProperty());
         trash.disableProperty().bind(model.busyProperty());
 
-        HBox row = new HBox(12, name, updated, spacer, rename, duplicate, trash);
+        HBox row = new HBox(12, name, updated, spacer, rename, duplicate, export, trash);
         row.setAlignment(Pos.CENTER_LEFT);
         row.getStyleClass().add("panel-row");
         return row;
@@ -157,6 +177,45 @@ public final class PanelListScreen implements Screen {
             box.getChildren().add(line);
         }
         return box;
+    }
+
+    private FileChooser chooser(String title) {
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle(title);
+        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(messages.get("panels.fileFilter"), "*.json"));
+        return chooser;
+    }
+
+    private void importPanel() {
+        File file = chooser(messages.get("panels.import")).showOpenDialog(root.getScene().getWindow());
+        if (file != null) {
+            model.importPanel(file.toPath(), messages.get("panels.importSuffix"));
+        }
+    }
+
+    private void exportPanel(StoredPanel panel) {
+        FileChooser chooser = chooser(messages.get("panels.export"));
+        chooser.setInitialFileName(fileName(panel.name()));
+        File file = chooser.showSaveDialog(root.getScene().getWindow());
+        if (file == null) {
+            return;
+        }
+        Path chosen = file.toPath();
+        String name = chosen.getFileName().toString();
+        Path target = name.toLowerCase(Locale.ROOT).endsWith(JSON_EXTENSION) ? chosen
+                : chosen.resolveSibling(name + JSON_EXTENSION);
+        // the chooser asked about an existing file only under the name the user typed
+        if (!target.equals(chosen) && Files.exists(target)
+                && !Confirm.ask(messages, root.getScene().getWindow(), messages.get("common.overwriteConfirm",
+                        "name", target.getFileName().toString()), messages.get("common.replace"))) {
+            return;
+        }
+        model.exportPanel(panel.id(), target);
+    }
+
+    /** A file-name suggestion from the panel name (path separators and other reserved characters replaced). */
+    static String fileName(String panelName) {
+        return FileNames.sanitise(panelName) + JSON_EXTENSION;
     }
 
     private void askName(String title, String label, String submit, String initial, NameDialog.Action action) {
