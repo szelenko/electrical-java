@@ -1,0 +1,18 @@
+/* Project styles on top of the AtlantaFX theme (colours come from the theme's looked-up colours). */
+.error-text {
+    -fx-text-fill: -color-danger-fg;
+}
+
+.muted {
+    -fx-text-fill: -color-fg-muted;
+}
+
+.panel-row {
+    -fx-padding: 6 8 6 8;
+    -fx-border-color: -color-border-default;
+    -fx-border-radius: 4;
+}
+
+.panel-name {
+    -fx-font-weight: bold;
+}

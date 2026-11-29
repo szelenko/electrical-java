@@ -1,0 +1,157 @@
+package app.electrical.app;
+
+import app.electrical.app.editor.EditorPlaceholderScreen;
+import app.electrical.app.i18n.Messages;
+import app.electrical.app.panels.PanelListScreen;
+import app.electrical.app.panels.PanelsModel;
+import app.electrical.app.panels.Screen;
+import app.electrical.app.panels.TrashScreen;
+import app.electrical.core.storage.PanelStore;
+import java.util.Locale;
+import javafx.geometry.Insets;
+import javafx.geometry.Pos;
+import javafx.scene.control.ComboBox;
+import javafx.scene.control.Label;
+import javafx.scene.control.ToggleButton;
+import javafx.scene.control.ToggleGroup;
+import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
+import org.kordamp.ikonli.javafx.FontIcon;
+import org.kordamp.ikonli.materialdesign2.MaterialDesignD;
+import org.kordamp.ikonli.materialdesign2.MaterialDesignV;
+
+/**
+ * The main window content: navigation (panel list, trash, language) and the current screen. A language change
+ * rebuilds the whole view in the new language.
+ */
+final class MainView extends BorderPane {
+
+    private enum Destination { LIST, TRASH, EDITOR }
+
+    private final Messages messages;
+    private final Background background;
+    private PanelsModel model;
+    private Destination destination = Destination.LIST;
+    private String editedPanelId = "";
+    private Screen screen;
+    private Throwable storageFailure;
+
+    MainView(Messages messages, Background background) {
+        this.messages = messages;
+        this.background = background;
+        getStyleClass().add("main-view");
+        messages.localeProperty().addListener((o, was, now) -> rebuild());
+        rebuild();
+    }
+
+    /** The storage is open: show the panel list. */
+    void storeReady(PanelStore store) {
+        model = new PanelsModel(store, background);
+        model.reload();
+        rebuild();
+    }
+
+    /** The storage could not be opened (the data directory is unusable). */
+    void storeFailed(Throwable failure) {
+        storageFailure = failure;
+        rebuild();
+    }
+
+    private void rebuild() {
+        if (screen != null) {
+            screen.dispose();
+        }
+        setTop(navigation());
+        if (storageFailure != null) {
+            Label error = new Label(messages.get("errors.storage", "detail", String.valueOf(storageFailure.getMessage())));
+            error.getStyleClass().add("error-text");
+            error.setId("errorMessage");
+            error.setPadding(new Insets(16));
+            screen = null;
+            setCenter(error);
+            return;
+        }
+        if (model == null) {
+            screen = null;
+            setCenter(new Label(messages.get("common.loading")));
+            return;
+        }
+        screen = switch (destination) {
+            case LIST -> new PanelListScreen(messages, model, this::openEditor);
+            case TRASH -> new TrashScreen(messages, model);
+            case EDITOR -> new EditorPlaceholderScreen(messages, model, editedPanelId, () -> go(Destination.LIST));
+        };
+        setCenter(screen.node());
+    }
+
+    private void go(Destination target) {
+        destination = target;
+        if (model != null) {
+            model.clearError();
+        }
+        rebuild();
+    }
+
+    private void openEditor(String panelId) {
+        editedPanelId = panelId;
+        go(Destination.EDITOR);
+    }
+
+    private HBox navigation() {
+        ToggleGroup group = new ToggleGroup();
+        ToggleButton panels = new ToggleButton(messages.get("panels.myPanels"));
+        panels.setId("navPanels");
+        panels.setGraphic(new FontIcon(MaterialDesignV.VIEW_LIST));
+        ToggleButton trash = new ToggleButton(messages.get("panels.home.trash"));
+        trash.setId("navTrash");
+        trash.setGraphic(new FontIcon(MaterialDesignD.DELETE));
+        for (ToggleButton button : new ToggleButton[] {panels, trash}) {
+            button.setToggleGroup(group);
+            // a selected toggle stays selected: re-clicking it must not leave the group without selection
+            button.addEventFilter(javafx.scene.input.MouseEvent.MOUSE_PRESSED, e -> {
+                if (button.isSelected()) {
+                    e.consume();
+                }
+            });
+        }
+        (destination == Destination.TRASH ? trash : panels).setSelected(destination != Destination.EDITOR);
+        panels.setOnAction(e -> go(Destination.LIST));
+        trash.setOnAction(e -> go(Destination.TRASH));
+        panels.setDisable(model == null);
+        trash.setDisable(model == null);
+
+        ComboBox<Locale> language = new ComboBox<>();
+        language.setId("languageBox");
+        language.getItems().setAll(Messages.SUPPORTED);
+        language.setValue(messages.locale());
+        language.setConverter(new javafx.util.StringConverter<>() {
+            @Override
+            public String toString(Locale locale) {
+                return locale == null ? "" : messages.get("common.languages." + locale.getLanguage());
+            }
+
+            @Override
+            public Locale fromString(String text) {
+                return Messages.UK;
+            }
+        });
+        language.setOnAction(e -> {
+            if (language.getValue() != null && !language.getValue().equals(messages.locale())) {
+                messages.setLocale(language.getValue());
+            }
+        });
+
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+        Label title = new Label(messages.get("app.title"));
+        title.getStyleClass().add("title-4");
+        HBox bar = new HBox(12, title, panels, trash, spacer, new Label(messages.get("common.language")), language);
+        bar.setAlignment(Pos.CENTER_LEFT);
+        bar.setPadding(new Insets(8, 16, 8, 16));
+        bar.getStyleClass().add("nav-bar");
+        bar.setId("navigation");
+        return bar;
+    }
+}

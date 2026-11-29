@@ -1,0 +1,178 @@
+package app.electrical.app.panels;
+
+import app.electrical.app.Background;
+import app.electrical.core.model.StoredPanel;
+import app.electrical.core.storage.PanelListing;
+import app.electrical.core.storage.PanelStore;
+import app.electrical.core.storage.Pagination;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.function.Consumer;
+import java.util.function.Function;
+import javafx.beans.property.BooleanProperty;
+import javafx.beans.property.IntegerProperty;
+import javafx.beans.property.ObjectProperty;
+import javafx.beans.property.SimpleBooleanProperty;
+import javafx.beans.property.SimpleIntegerProperty;
+import javafx.beans.property.SimpleObjectProperty;
+
+/**
+ * State of the panel list and the trash (the counterpart of the online panels store). Storage calls run on the
+ * {@link Background} worker; every property is read and written on the FX thread only. A mutation reloads the
+ * lists afterwards and steps back a page when the current one became empty.
+ */
+public final class PanelsModel {
+
+    private record Outcome<T>(T value, PanelListing listing) {
+    }
+
+    private static final PanelListing EMPTY = new PanelListing(List.of(), List.of(), List.of());
+
+    private final PanelStore store;
+    private final Background background;
+
+    private final ObjectProperty<PanelListing> listing = new SimpleObjectProperty<>(EMPTY);
+    private final IntegerProperty page = new SimpleIntegerProperty(1);
+    private final IntegerProperty trashPage = new SimpleIntegerProperty(1);
+    private final BooleanProperty loaded = new SimpleBooleanProperty(false);
+    private final BooleanProperty busy = new SimpleBooleanProperty(false);
+    /** The last failure of a screen-level action, {@code null} when there is none. */
+    private final ObjectProperty<Throwable> error = new SimpleObjectProperty<>();
+
+    public PanelsModel(PanelStore store, Background background) {
+        this.store = store;
+        this.background = background;
+    }
+
+    public ObjectProperty<PanelListing> listingProperty() {
+        return listing;
+    }
+
+    public IntegerProperty pageProperty() {
+        return page;
+    }
+
+    public IntegerProperty trashPageProperty() {
+        return trashPage;
+    }
+
+    public BooleanProperty loadedProperty() {
+        return loaded;
+    }
+
+    public BooleanProperty busyProperty() {
+        return busy;
+    }
+
+    public ObjectProperty<Throwable> errorProperty() {
+        return error;
+    }
+
+    public List<StoredPanel> activeOnPage() {
+        return Pagination.slice(listing.get().active(), page.get(), PanelListing.PAGE_SIZE);
+    }
+
+    public List<StoredPanel> trashedOnPage() {
+        return Pagination.slice(listing.get().trashed(), trashPage.get(), PanelListing.PAGE_SIZE);
+    }
+
+    public int pages() {
+        return Pagination.pageCount(listing.get().active().size(), PanelListing.PAGE_SIZE);
+    }
+
+    public int trashPages() {
+        return Pagination.pageCount(listing.get().trashed().size(), PanelListing.PAGE_SIZE);
+    }
+
+    public void clearError() {
+        error.set(null);
+    }
+
+    // ---- loading ----
+
+    /** Reads the data directory again. */
+    public void reload() {
+        error.set(null);
+        busy.set(true);
+        background.run(store::list, result -> {
+            busy.set(false);
+            apply(result);
+            loaded.set(true);
+        }, failure -> {
+            busy.set(false);
+            loaded.set(true);
+            error.set(failure);
+        });
+    }
+
+    /** Loads one panel and maps it on the worker thread; the callbacks run on the FX thread. */
+    public <T> void load(String id, Function<StoredPanel, T> mapper, Consumer<T> onSuccess,
+                         Consumer<Throwable> onFailure) {
+        background.run(() -> mapper.apply(store.load(id)), onSuccess, onFailure);
+    }
+
+    public void showPage(int target) {
+        page.set(Pagination.clamp(target, listing.get().active().size(), PanelListing.PAGE_SIZE));
+    }
+
+    public void showTrashPage(int target) {
+        trashPage.set(Pagination.clamp(target, listing.get().trashed().size(), PanelListing.PAGE_SIZE));
+    }
+
+    // ---- mutations with their own error handling (dialogs show the failure) ----
+
+    public void create(String name, Consumer<StoredPanel> onSuccess, Consumer<Throwable> onFailure) {
+        mutate(() -> store.create(name), onSuccess, onFailure);
+    }
+
+    public void rename(String id, String name, Consumer<StoredPanel> onSuccess, Consumer<Throwable> onFailure) {
+        mutate(() -> store.rename(id, name), onSuccess, onFailure);
+    }
+
+    public void duplicate(String id, String name, Consumer<StoredPanel> onSuccess, Consumer<Throwable> onFailure) {
+        mutate(() -> store.duplicate(id, name), onSuccess, onFailure);
+    }
+
+    // ---- mutations whose failure is shown on the screen ----
+
+    public void moveToTrash(String id) {
+        screenMutation(() -> {
+            store.moveToTrash(id);
+            return id;
+        });
+    }
+
+    public void restore(String id) {
+        screenMutation(() -> store.restore(id));
+    }
+
+    public void deletePermanently(String id) {
+        screenMutation(() -> {
+            store.deletePermanently(id);
+            return id;
+        });
+    }
+
+    private <T> void screenMutation(Callable<T> operation) {
+        error.set(null);
+        mutate(operation, done -> { }, error::set);
+    }
+
+    private <T> void mutate(Callable<T> operation, Consumer<T> onSuccess, Consumer<Throwable> onFailure) {
+        busy.set(true);
+        background.run(() -> new Outcome<>(operation.call(), store.list()), outcome -> {
+            busy.set(false);
+            apply(outcome.listing());
+            onSuccess.accept(outcome.value());
+        }, failure -> {
+            busy.set(false);
+            onFailure.accept(failure);
+        });
+    }
+
+    private void apply(PanelListing fresh) {
+        listing.set(fresh);
+        page.set(Pagination.clamp(page.get(), fresh.active().size(), PanelListing.PAGE_SIZE));
+        trashPage.set(Pagination.clamp(trashPage.get(), fresh.trashed().size(), PanelListing.PAGE_SIZE));
+    }
+}

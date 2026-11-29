@@ -1,0 +1,16 @@
+build/
+.gradle/
+.kotlin/
+.idea/
+out/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.classpath
+.project
+.settings/
+bin/
+*.log
+hs_err_pid*
+.DS_Store
