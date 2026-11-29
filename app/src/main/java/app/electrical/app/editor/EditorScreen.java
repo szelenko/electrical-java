@@ -549,6 +549,10 @@ public final class EditorScreen implements Screen {
                         String.join("; ", groupView.sources()), "n", groupView.wires().size(), "wires",
                         String.join(", ", groupView.wires())));
                 text.setWrapText(true);
+                // the button keeps its text; the long description wraps in the remaining width
+                show.setMinWidth(Region.USE_PREF_SIZE);
+                text.setMinWidth(0);
+                HBox.setHgrow(text, Priority.ALWAYS);
                 HBox row = new HBox(8, show, text);
                 row.setAlignment(Pos.CENTER_LEFT);
                 circuits.getChildren().add(row);

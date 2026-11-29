@@ -54,10 +54,10 @@ tasks.named<JavaExec>("run") {
     jvmArgs(nativeAccess, "--add-modules=$unsupportedModule")
 }
 
-tasks.test {
+/** The headless JavaFX test setup (Monocle software pipeline, no display) shared by `test` and `screenshots`. */
+fun Test.headlessFx() {
     // tests run on the class path (unnamed module)
     jvmArgs("--enable-native-access=ALL-UNNAMED")
-    // Headless UI tests: Monocle software pipeline, no display needed.
     // Never touch the user's real panels from tests (the smoke test sets its own temp directory).
     systemProperty("electrical.data.dir", layout.buildDirectory.dir("test-data").get().asFile.absolutePath)
     systemProperty("testfx.headless", "true")
@@ -67,11 +67,43 @@ tasks.test {
     systemProperty("prism.text", "t2k")
 }
 
+tasks.test {
+    // the documentation screenshot generator is tagged and has its own task: it is not part of `check`
+    useJUnitPlatform {
+        excludeTags("screenshots")
+    }
+    headlessFx()
+}
+
+// Regenerates the documentation screenshots (docs/images/{uk,en}) with headless TestFX; not part of `check`:
+//   ./gradlew :app:screenshots
+tasks.register<Test>("screenshots") {
+    group = "documentation"
+    description = "Regenerates the documentation screenshots in docs/images (headless, temporary data directory)"
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    useJUnitPlatform {
+        includeTags("screenshots")
+    }
+    headlessFx()
+    // a virtual screen larger than the 1440 x 900 window of the screenshots
+    systemProperty("headless.geometry", "1920x1080")
+    systemProperty("electrical.screenshots.dir", rootProject.layout.projectDirectory.dir("docs/images").asFile.absolutePath)
+    // always run: the output is a set of files outside the build directory
+    outputs.upToDateWhen { false }
+    testLogging {
+        events("failed")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
+}
+
 // the third-party licences and notices ship inside the runtime image (and so in the jpackage output)
 tasks.named("jlink") {
+    inputs.file(rootProject.layout.projectDirectory.file("LICENSE"))
     doLast {
         copy {
             from(layout.projectDirectory.dir("src/packaging/legal"))
+            from(rootProject.layout.projectDirectory.file("LICENSE")) { rename { "LICENSE.txt" } }
             into(jlink.imageDir.dir("legal"))
         }
     }
@@ -264,6 +296,7 @@ fun registerCrossRuntime(taskName: String, platform: String, jdkArchive: String,
     inputs.files(downloads.map { it.file(jdkArchive) }, downloads.map { it.file(javafxArchive) })
     inputs.dir(layout.buildDirectory.dir("jlinkbase/jlinkjars"))
     inputs.dir(legal)
+    inputs.file(rootProject.layout.projectDirectory.file("LICENSE"))
     inputs.property("modules", crossModules)
     inputs.property("jlinkOptions", jlinkOptions)
     inputs.property("jmodsVersion", temurinJmodsVersion)
@@ -295,6 +328,7 @@ fun registerCrossRuntime(taskName: String, platform: String, jdkArchive: String,
     doLast {
         copy {
             from(legal)
+            from(rootProject.layout.projectDirectory.file("LICENSE")) { rename { "LICENSE.txt" } }
             into(output.get().dir("legal"))
         }
         forceDelete(jmodsRoot.get().asFile)
@@ -337,19 +371,24 @@ val windowsInstaller = tasks.register<Exec>("windowsInstaller") {
     inputs.dir(windowsRuntimeDir)
     inputs.dir(packagingSources.dir("windows"))
     inputs.dir(packagingSources.dir("icons"))
+    inputs.file(rootProject.layout.projectDirectory.file("LICENSE"))
     inputs.property("version", appVersion)
     inputs.property("launchArgs", moduleLaunchArgs)
     outputs.file(setup)
     doFirst {
         delete(setup)
         distDir.get().asFile.mkdirs()
+        // the licence page: the project licence, then the third-party notices
+        layout.buildDirectory.file("windows/license-page.txt").get().asFile.writeText(
+                rootProject.file("LICENSE").readText() + "\n\n----------------------------------------\n\n" +
+                        windowsRuntimeDir.get().asFile.resolve("legal/third-party/THIRD-PARTY.txt").readText())
         commandLine(project.dockerRun("makensis -V2 -INPUTCHARSET UTF8 \"$@\" /app/src/packaging/windows/electrical.nsi", listOf(
                 "-DVERSION=$appVersion",
                 "-DVI_VERSION=${fileVersion(appVersion)}",
                 "-DOUT_FILE=/out/${setup.get().asFile.name}",
                 "-DRUNTIME_DIR=/app/build/windows/runtime",
                 "-DICON_FILE=/app/src/packaging/icons/electrical.ico",
-                "-DLICENSE_FILE=/app/build/windows/runtime/legal/third-party/THIRD-PARTY.txt",
+                "-DLICENSE_FILE=/app/build/windows/license-page.txt",
                 "-DLAUNCH_ARGS=$moduleLaunchArgs")))
     }
 }
@@ -437,4 +476,40 @@ tasks.register("dist") {
         distDir.get().asFile.listFiles()?.filter { it.isFile && (it.name == "SHA256SUMS.txt" || !it.name.contains(appVersion)) }
                 ?.forEach { it.delete() }
     }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Version line of the main window: the project version and the short git commit (empty when git or the repository is
+// unavailable, e.g. a source archive) are written into a generated resource on the class path.
+// ---------------------------------------------------------------------------------------------------------------------
+
+val gitCommit = providers.provider {
+    try {
+        providers.exec {
+            commandLine("git", "rev-parse", "--short", "HEAD")
+            workingDir = rootProject.projectDir
+            isIgnoreExitValue = true
+        }.standardOutput.asText.get().trim()
+    } catch (e: Exception) {
+        ""
+    }
+}
+
+val generateVersion = tasks.register("generateVersion") {
+    description = "Writes the version and the short git commit into the version.properties resource"
+    val versionText = project.version.toString()
+    val output = layout.buildDirectory.file("generated/resources/version/app/electrical/app/version.properties")
+    inputs.property("version", versionText)
+    val commit = gitCommit
+    inputs.property("commit", commit)
+    outputs.file(output)
+    doLast {
+        val file = output.get().asFile
+        file.parentFile.mkdirs()
+        file.writeText("version=$versionText\ncommit=${commit.get()}\n")
+    }
+}
+
+sourceSets.main {
+    resources.srcDir(generateVersion.map { layout.buildDirectory.dir("generated/resources/version") })
 }

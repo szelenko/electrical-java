@@ -79,6 +79,7 @@ final class MainView extends BorderPane {
             screen.dispose();
         }
         setTop(navigation());
+        setBottom(versionLine());
         if (storageFailure != null) {
             Label error = new Label(StoreErrors.describe(messages, storageFailure));
             error.getStyleClass().add("error-text");
@@ -133,6 +134,22 @@ final class MainView extends BorderPane {
     private void openEditor(String panelId) {
         editedPanelId = panelId;
         go(Destination.EDITOR);
+    }
+
+    /** The version label, or null when the version is unknown (no resource): then there is no line at all. */
+    private Label versionLine() {
+        AppVersion version = AppVersion.load();
+        if (version.version().isEmpty()) {
+            return null;
+        }
+        Label line = new Label(version.commit().isEmpty()
+                ? messages.get("footer.version", "version", version.version())
+                : messages.get("footer.versionCommit", "version", version.version(), "commit", version.commit()));
+        line.getStyleClass().addAll("muted", "text-small");
+        line.setId("versionLine");
+        line.setPadding(new Insets(2, 16, 4, 16));
+        BorderPane.setAlignment(line, Pos.CENTER_RIGHT);
+        return line;
     }
 
     private HBox navigation() {
