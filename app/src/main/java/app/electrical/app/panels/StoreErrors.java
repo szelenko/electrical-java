@@ -12,6 +12,9 @@ public final class StoreErrors {
     }
 
     public static String describe(Messages messages, Throwable error) {
+        if (error instanceof IllegalStateException) {
+            return messages.get("errors.dataDirectory");
+        }
         if (!(error instanceof PanelStoreException e)) {
             return messages.get("errors.api.default");
         }
@@ -24,7 +27,9 @@ public final class StoreErrors {
                     ? messages.get("errors.api.validation")
                     : e.violations().stream().map(messages::describe).distinct().collect(Collectors.joining(" "));
             case UNREADABLE -> unreadable(messages, e.reason().orElse(UnreadableReason.IO_ERROR));
-            case IO -> messages.get("errors.io", "detail", e.getMessage());
+            case ALREADY_RUNNING -> messages.get("errors.alreadyRunning");
+            case IO -> messages.get("errors.io." + e.operation().orElse(PanelStoreException.Operation.WRITE).name().toLowerCase(java.util.Locale.ROOT),
+                    "detail", e.detail());
         };
     }
 

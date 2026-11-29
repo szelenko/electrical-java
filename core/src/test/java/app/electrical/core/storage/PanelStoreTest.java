@@ -61,7 +61,7 @@ class PanelStoreTest {
     private PanelStore store;
 
     @BeforeEach
-    void open() throws IOException {
+    void open() throws Exception {
         store = PanelStore.open(dir.resolve("data"), clock);
     }
 
@@ -383,7 +383,8 @@ class PanelStoreTest {
         store.rename(a.id(), "B");
 
         try (Stream<Path> files = Files.list(store.directory())) {
-            assertThat(files.map(p -> p.getFileName().toString())).containsExactly(a.id() + ".json");
+            assertThat(files.map(p -> p.getFileName().toString()).filter(n -> !n.equals(".lock")))
+                    .containsExactly(a.id() + ".json");
         }
     }
 
@@ -391,10 +392,14 @@ class PanelStoreTest {
     void aFailedWriteKeepsTheOldFileAndRemovesTheTempFile() throws Exception {
         StoredPanel a = create("A");
         byte[] before = Files.readAllBytes(store.directory().resolve(a.id() + ".json"));
-        // a directory where the temp file must go makes the write fail before the move
-        Files.createDirectory(store.directory().resolve(a.id() + ".json.tmp"));
-
-        PanelStoreException e = failure(() -> store.rename(a.id(), "B"));
+        // a read-only directory makes the temp file creation fail before the move
+        store.directory().toFile().setWritable(false);
+        PanelStoreException e;
+        try {
+            e = failure(() -> store.rename(a.id(), "B"));
+        } finally {
+            store.directory().toFile().setWritable(true);
+        }
 
         assertThat(e.kind()).isEqualTo(Kind.IO);
         assertThat(Files.readAllBytes(store.directory().resolve(a.id() + ".json"))).isEqualTo(before);

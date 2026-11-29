@@ -53,7 +53,8 @@ public final class PanelValidator {
 
     public static final int MAX_VIOLATIONS = 200;
 
-    private static final Pattern UUID_PATTERN =
+    /** The one id pattern: a lowercase RFC 4122 UUID (also used by the storage for file names). */
+    public static final Pattern UUID_PATTERN =
             Pattern.compile("^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$");
     private static final Pattern SURROUNDING_SEPARATOR = Pattern.compile("^[\\p{Z}\\t\\n\\r\\x00\\x0B]|[\\p{Z}\\t\\n\\r\\x00\\x0B]$");
     private static final Pattern CONTROL = Pattern.compile("\\p{Cc}");
@@ -97,9 +98,11 @@ public final class PanelValidator {
         }
         if (SURROUNDING_SEPARATOR.matcher(name).find()) {
             run.add("name", "name.surrounding_whitespace");
+            return;
         }
         if (CONTROL.matcher(name).find()) {
             run.add("name", "name.control_characters");
+            return;
         }
         if (name.codePointCount(0, name.length()) > Limits.MAX_PANEL_NAME_LENGTH) {
             run.add("name", "name.too_long", Map.of("max", Limits.MAX_PANEL_NAME_LENGTH));

@@ -1,10 +1,11 @@
 package app.electrical.app;
 
-import app.electrical.app.editor.EditorPlaceholderScreen;
+import app.electrical.app.editor.EditorScreen;
 import app.electrical.app.i18n.Messages;
 import app.electrical.app.panels.PanelListScreen;
 import app.electrical.app.panels.PanelsModel;
 import app.electrical.app.panels.Screen;
+import app.electrical.app.panels.StoreErrors;
 import app.electrical.app.panels.TrashScreen;
 import app.electrical.core.storage.PanelStore;
 import java.util.Locale;
@@ -65,7 +66,7 @@ final class MainView extends BorderPane {
         }
         setTop(navigation());
         if (storageFailure != null) {
-            Label error = new Label(messages.get("errors.storage", "detail", String.valueOf(storageFailure.getMessage())));
+            Label error = new Label(StoreErrors.describe(messages, storageFailure));
             error.getStyleClass().add("error-text");
             error.setId("errorMessage");
             error.setPadding(new Insets(16));
@@ -81,7 +82,7 @@ final class MainView extends BorderPane {
         screen = switch (destination) {
             case LIST -> new PanelListScreen(messages, model, this::openEditor);
             case TRASH -> new TrashScreen(messages, model);
-            case EDITOR -> new EditorPlaceholderScreen(messages, model, editedPanelId, () -> go(Destination.LIST));
+            case EDITOR -> new EditorScreen(messages, model, editedPanelId, () -> go(Destination.LIST));
         };
         setCenter(screen.node());
     }
@@ -90,6 +91,18 @@ final class MainView extends BorderPane {
         destination = target;
         if (model != null) {
             model.clearError();
+            // like the online views on mount: read the storage again and start at the first page
+            switch (target) {
+                case LIST -> {
+                    model.pageProperty().set(1);
+                    model.reload();
+                }
+                case TRASH -> {
+                    model.trashPageProperty().set(1);
+                    model.reload();
+                }
+                case EDITOR -> { }
+            }
         }
         rebuild();
     }

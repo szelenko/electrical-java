@@ -85,7 +85,7 @@ class ElectricalAppSmokeTest {
     }
 
     @Test
-    void creatingAPanelOpensItInTheEditorPlaceholder(FxRobot robot) throws Exception {
+    void creatingAPanelOpensItInTheEditor(FxRobot robot) throws Exception {
         createPanel(robot, "  Щит 1 ");
 
         await(() -> present(robot, "#editorPanelName"));

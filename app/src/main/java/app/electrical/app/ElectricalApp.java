@@ -16,6 +16,8 @@ public final class ElectricalApp extends Application {
     private static final double HEIGHT = 800;
 
     private final Background background = new Background();
+    /** Set on the worker thread when the storage is opened; closed (lock released) on exit. */
+    private volatile PanelStore store;
 
     @Override
     public void start(Stage stage) {
@@ -31,12 +33,20 @@ public final class ElectricalApp extends Application {
                 () -> messages.get("app.title"), messages.localeProperty()));
         stage.setScene(scene);
         stage.show();
-        background.run(() -> PanelStore.open(DataDirectory.resolve()), view::storeReady, view::storeFailed);
+        background.run(() -> {
+            PanelStore opened = PanelStore.open(DataDirectory.resolve());
+            store = opened;
+            return opened;
+        }, view::storeReady, view::storeFailed);
     }
 
     @Override
     public void stop() {
         background.shutdown();
+        PanelStore opened = store;
+        if (opened != null) {
+            opened.close();
+        }
     }
 
     public static void main(String[] args) {

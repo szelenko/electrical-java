@@ -8,16 +8,23 @@ import app.electrical.core.model.PanelMetadata;
 import app.electrical.core.model.StoredPanel;
 import app.electrical.core.shortcircuit.ShortCircuitChecker;
 import app.electrical.core.storage.PanelStoreException.Kind;
+import app.electrical.core.storage.PanelStoreException.Operation;
 import app.electrical.core.validation.PanelNames;
 import app.electrical.core.validation.PanelValidator;
 import app.electrical.core.validation.Violation;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.channels.OverlappingFileLockException;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
@@ -25,9 +32,7 @@ import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Locale;
 import java.util.UUID;
-import java.util.regex.Pattern;
 
 /**
  * Local panel storage: one {@code <id>.json} file per panel in one directory (panel id = file name; the name is
@@ -40,34 +45,96 @@ import java.util.regex.Pattern;
  * with violations and returns short circuits as a warning. Unreadable files never fail a listing: they come
  * back as {@link BrokenPanel}s.
  *
- * <p>The methods are synchronised within the process (one user, one running instance is assumed; two
- * processes sharing a directory are not coordinated). Call them off the UI thread.
+ * <p>One running instance per directory: {@link #open} takes an exclusive lock on {@code .lock} and fails with
+ * {@link Kind#ALREADY_RUNNING} while another process (or store) holds it; {@link #close()} releases it. Stale
+ * {@code *.json.tmp} files left by a crash are removed on open (only while holding the lock). The methods are
+ * synchronised within the process. Call them off the UI thread.
+ *
+ * <p>The name-uniqueness check only sees readable panels: files that cannot be loaded (including panels
+ * created by a newer version, {@link UnreadableReason#NEWER_VERSION}) are ignored by it (accepted limitation),
+ * so such a file may hold a name that a new panel then also takes. Symbolic links are never followed, listed
+ * or written over.
  */
-public final class PanelStore {
+public final class PanelStore implements AutoCloseable {
 
     /** Larger files are listed as {@link UnreadableReason#TOO_LARGE} instead of being read. */
     public static final long MAX_FILE_BYTES = 64L * 1024 * 1024;
 
     private static final String EXTENSION = ".json";
-    private static final Pattern ID = Pattern.compile(
-            "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$");
+    private static final String LOCK_FILE = ".lock";
+    private static final String TEMP_SUFFIX = ".json.tmp";
 
     private final Path directory;
     private final Clock clock;
+    private final FileChannel lockChannel;
+    private final FileLock lock;
 
-    private PanelStore(Path directory, Clock clock) {
+    private PanelStore(Path directory, Clock clock, FileChannel lockChannel, FileLock lock) {
         this.directory = directory;
         this.clock = clock;
+        this.lockChannel = lockChannel;
+        this.lock = lock;
     }
 
     /** Opens (and creates, if missing) the storage in {@code directory}. */
-    public static PanelStore open(Path directory) throws IOException {
+    public static PanelStore open(Path directory) throws PanelStoreException {
         return open(directory, Clock.systemUTC());
     }
 
-    public static PanelStore open(Path directory, Clock clock) throws IOException {
-        Files.createDirectories(directory);
-        return new PanelStore(directory, clock);
+    /** Fails with {@link Kind#ALREADY_RUNNING} when another instance holds the directory. */
+    public static PanelStore open(Path directory, Clock clock) throws PanelStoreException {
+        FileChannel channel = null;
+        try {
+            Files.createDirectories(directory);
+            channel = FileChannel.open(directory.resolve(LOCK_FILE), StandardOpenOption.CREATE,
+                    StandardOpenOption.WRITE);
+            FileLock lock;
+            try {
+                lock = channel.tryLock();
+            } catch (OverlappingFileLockException e) {
+                lock = null;
+            }
+            if (lock == null) {
+                channel.close();
+                throw PanelStoreException.of(Kind.ALREADY_RUNNING, "The storage is used by another instance.");
+            }
+            removeStaleTempFiles(directory);
+            return new PanelStore(directory, clock, channel, lock);
+        } catch (IOException e) {
+            if (channel != null) {
+                try {
+                    channel.close();
+                } catch (IOException suppressed) {
+                    e.addSuppressed(suppressed);
+                }
+            }
+            throw PanelStoreException.io(Operation.OPEN, PanelStoreException.detail(directory, e), e);
+        }
+    }
+
+    private static void removeStaleTempFiles(Path directory) throws IOException {
+        try (DirectoryStream<Path> stream = Files.newDirectoryStream(directory, "*" + TEMP_SUFFIX)) {
+            for (Path file : stream) {
+                if (Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
+                    Files.deleteIfExists(file);
+                }
+            }
+        }
+    }
+
+    /** Releases the directory lock; the store must not be used afterwards. Safe to call twice. */
+    @Override
+    public synchronized void close() {
+        try {
+            lock.release();
+        } catch (IOException ignored) {
+            // closing the channel below releases the lock anyway
+        }
+        try {
+            lockChannel.close();
+        } catch (IOException ignored) {
+            // nothing left to do on shutdown
+        }
     }
 
     public Path directory() {
@@ -84,12 +151,12 @@ public final class PanelStore {
         List<Path> files = new ArrayList<>();
         try (DirectoryStream<Path> stream = Files.newDirectoryStream(directory, "*" + EXTENSION)) {
             for (Path file : stream) {
-                if (Files.isRegularFile(file)) {
+                if (Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
                     files.add(file);
                 }
             }
         } catch (IOException e) {
-            throw PanelStoreException.io("The data directory cannot be read: " + directory, e);
+            throw PanelStoreException.io(Operation.LIST, PanelStoreException.detail(directory, e), e);
         }
         for (Path file : files) {
             String fileName = file.getFileName().toString();
@@ -191,8 +258,9 @@ public final class PanelStore {
         try {
             Files.delete(file);
         } catch (IOException e) {
-            throw PanelStoreException.io("The panel file cannot be deleted: " + file, e);
+            throw PanelStoreException.io(Operation.DELETE, PanelStoreException.detail(file, e), e);
         }
+        syncDirectory();
     }
 
     // ---- helpers ----
@@ -233,11 +301,11 @@ public final class PanelStore {
 
     /** The file of a panel id; a value that is not a UUID can never name a file (no path tricks). */
     private Path existing(String id) throws PanelStoreException {
-        if (!ID.matcher(id).matches()) {
+        if (!PanelValidator.UUID_PATTERN.matcher(id).matches()) {
             throw PanelStoreException.of(Kind.NOT_FOUND, "Panel not found.");
         }
         Path file = directory.resolve(id + EXTENSION);
-        if (!Files.isRegularFile(file)) {
+        if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
             throw PanelStoreException.of(Kind.NOT_FOUND, "Panel not found.");
         }
         return file;
@@ -246,19 +314,29 @@ public final class PanelStore {
     private StoredPanel read(Path file) throws PanelStoreException {
         String fileName = file.getFileName().toString();
         byte[] bytes;
-        try {
-            if (Files.size(file) > MAX_FILE_BYTES) {
-                throw PanelStoreException.unreadable(UnreadableReason.TOO_LARGE,
-                        "The file is larger than " + MAX_FILE_BYTES + " bytes.", null);
-            }
-            bytes = Files.readAllBytes(file);
+        // a bounded read: never more than the limit + 1 bytes, whatever the file does between a size check and the read
+        try (InputStream in = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
+            bytes = in.readNBytes((int) MAX_FILE_BYTES + 1);
         } catch (IOException e) {
             throw PanelStoreException.unreadable(UnreadableReason.IO_ERROR,
-                    "The file cannot be read: " + e.getMessage(), e);
+                    "The file cannot be read: " + PanelStoreException.detail(file, e), e);
+        }
+        if (bytes.length > MAX_FILE_BYTES) {
+            throw PanelStoreException.unreadable(UnreadableReason.TOO_LARGE,
+                    "The file is larger than " + MAX_FILE_BYTES + " bytes.", null);
+        }
+        String text;
+        try {
+            text = StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(bytes)).toString();
+        } catch (CharacterCodingException e) {
+            throw PanelStoreException.unreadable(UnreadableReason.INVALID_FORMAT, "The file is not valid UTF-8.", e);
         }
         StoredPanel stored;
         try {
-            stored = PanelCodec.read(new String(bytes, StandardCharsets.UTF_8));
+            stored = PanelCodec.read(text);
         } catch (PanelFormatException e) {
             UnreadableReason reason = switch (e.kind()) {
                 case NEWER_VERSION -> UnreadableReason.NEWER_VERSION;
@@ -267,21 +345,26 @@ public final class PanelStore {
             };
             throw PanelStoreException.unreadable(reason, e.getMessage(), e);
         }
-        if (!fileName.equals(stored.id().toLowerCase(Locale.ROOT) + EXTENSION)) {
+        if (!PanelValidator.UUID_PATTERN.matcher(stored.id()).matches()
+                || !fileName.equals(stored.id() + EXTENSION)) {
             throw PanelStoreException.unreadable(UnreadableReason.ID_MISMATCH,
                     "The panel id does not match the file name.", null);
         }
         return stored;
     }
 
-    /** Writes {@code <id>.json} through a temp file in the same directory and an atomic move. */
+    /** Writes {@code <id>.json} through a unique temp file in the same directory and an atomic move. */
     private void write(StoredPanel stored) throws PanelStoreException {
         Path target = directory.resolve(stored.id() + EXTENSION);
-        Path temp = directory.resolve(stored.id() + EXTENSION + ".tmp");
+        if (Files.isSymbolicLink(target)) {
+            throw PanelStoreException.io(Operation.WRITE, target + " (symbolic link)", null);
+        }
         byte[] bytes = PanelCodec.write(stored).getBytes(StandardCharsets.UTF_8);
+        Path temp = null;
         try {
-            try (FileChannel channel = FileChannel.open(temp, StandardOpenOption.CREATE,
-                    StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE)) {
+            temp = Files.createTempFile(directory, stored.id() + ".", TEMP_SUFFIX);
+            try (FileChannel channel = FileChannel.open(temp, StandardOpenOption.WRITE,
+                    StandardOpenOption.TRUNCATE_EXISTING)) {
                 ByteBuffer buffer = ByteBuffer.wrap(bytes);
                 while (buffer.hasRemaining()) {
                     channel.write(buffer);
@@ -294,12 +377,24 @@ public final class PanelStore {
                 throw new IOException("The file system does not support atomic moves", e);
             }
         } catch (IOException e) {
-            try {
-                Files.deleteIfExists(temp);
-            } catch (IOException suppressed) {
-                e.addSuppressed(suppressed);
+            if (temp != null) {
+                try {
+                    Files.deleteIfExists(temp);
+                } catch (IOException suppressed) {
+                    e.addSuppressed(suppressed);
+                }
             }
-            throw PanelStoreException.io("The panel cannot be written: " + target, e);
+            throw PanelStoreException.io(Operation.WRITE, PanelStoreException.detail(target, e), e);
+        }
+        syncDirectory();
+    }
+
+    /** Makes a rename or delete durable (fsync of the directory); not supported everywhere (Windows), so best effort. */
+    private void syncDirectory() {
+        try (FileChannel channel = FileChannel.open(directory, StandardOpenOption.READ)) {
+            channel.force(true);
+        } catch (IOException ignored) {
+            // e.g. Windows cannot open a directory; the data is in the file system cache at least
         }
     }
 }

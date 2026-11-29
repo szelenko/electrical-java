@@ -3,6 +3,7 @@ package app.electrical.app.panels;
 import app.electrical.app.i18n.Messages;
 import app.electrical.core.model.StoredPanel;
 import java.util.function.Consumer;
+import app.electrical.core.model.Limits;
 import javafx.event.ActionEvent;
 import javafx.scene.Node;
 import javafx.scene.control.ButtonBar.ButtonData;
@@ -10,6 +11,7 @@ import javafx.scene.control.ButtonType;
 import javafx.scene.control.Dialog;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
+import javafx.scene.control.TextFormatter;
 import javafx.scene.layout.VBox;
 import javafx.stage.Window;
 
@@ -35,6 +37,10 @@ final class NameDialog extends Dialog<Void> {
 
         TextField field = new TextField(initial);
         field.setId("nameField");
+        // at most the name length of the domain, counted in code points like the validator
+        field.setTextFormatter(new TextFormatter<String>(change ->
+                change.getControlNewText().codePointCount(0, change.getControlNewText().length())
+                        > Limits.MAX_PANEL_NAME_LENGTH ? null : change));
         field.setPrefColumnCount(32);
         Label error = new Label();
         error.setId("nameError");

@@ -6,6 +6,7 @@ import app.electrical.core.storage.PanelListing;
 import app.electrical.core.storage.PanelStore;
 import app.electrical.core.storage.Pagination;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -23,7 +24,8 @@ import javafx.beans.property.SimpleObjectProperty;
  */
 public final class PanelsModel {
 
-    private record Outcome<T>(T value, PanelListing listing) {
+    private record Outcome<T>(Optional<T> value, Optional<Throwable> failure, Optional<PanelListing> listing,
+                              Optional<Throwable> reloadFailure) {
     }
 
     private static final PanelListing EMPTY = new PanelListing(List.of(), List.of(), List.of());
@@ -158,16 +160,44 @@ public final class PanelsModel {
         mutate(operation, done -> { }, error::set);
     }
 
+    /**
+     * Runs the mutation, then reloads the lists as a separate step (also after a failed mutation, so the screen
+     * never shows stale data). A failed reload is reported as the screen error, never as a failed mutation.
+     */
     private <T> void mutate(Callable<T> operation, Consumer<T> onSuccess, Consumer<Throwable> onFailure) {
         busy.set(true);
-        background.run(() -> new Outcome<>(operation.call(), store.list()), outcome -> {
+        background.run(() -> attempt(operation), outcome -> {
             busy.set(false);
-            apply(outcome.listing());
-            onSuccess.accept(outcome.value());
+            outcome.listing().ifPresent(this::apply);
+            outcome.reloadFailure().ifPresent(error::set);
+            if (outcome.failure().isPresent()) {
+                onFailure.accept(outcome.failure().get());
+            } else {
+                onSuccess.accept(outcome.value().orElseThrow());
+            }
         }, failure -> {
             busy.set(false);
             onFailure.accept(failure);
         });
+    }
+
+    private <T> Outcome<T> attempt(Callable<T> operation) {
+        T value = null;
+        Throwable failure = null;
+        try {
+            value = operation.call();
+        } catch (Exception e) {
+            failure = e;
+        }
+        PanelListing fresh = null;
+        Throwable reloadFailure = null;
+        try {
+            fresh = store.list();
+        } catch (Exception e) {
+            reloadFailure = e;
+        }
+        return new Outcome<>(Optional.ofNullable(value), Optional.ofNullable(failure), Optional.ofNullable(fresh),
+                Optional.ofNullable(reloadFailure));
     }
 
     private void apply(PanelListing fresh) {

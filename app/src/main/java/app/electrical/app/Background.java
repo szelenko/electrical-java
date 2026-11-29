@@ -3,6 +3,7 @@ package app.electrical.app;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import javafx.concurrent.Task;
 
@@ -11,6 +12,8 @@ import javafx.concurrent.Task;
  * operations run in the order they were requested.
  */
 public final class Background {
+
+    private static final long SHUTDOWN_WAIT_SECONDS = 5;
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor(r -> {
         Thread thread = new Thread(r, "electrical-io");
@@ -31,7 +34,15 @@ public final class Background {
         executor.execute(task);
     }
 
+    /** Lets queued and running work finish (a write must not be interrupted); waits at most a few seconds. */
     public void shutdown() {
-        executor.shutdownNow();
+        executor.shutdown();
+        try {
+            if (!executor.awaitTermination(SHUTDOWN_WAIT_SECONDS, TimeUnit.SECONDS)) {
+                System.err.println("Background work did not finish within " + SHUTDOWN_WAIT_SECONDS + " s");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 }

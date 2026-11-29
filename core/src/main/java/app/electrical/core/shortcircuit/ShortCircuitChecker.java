@@ -5,6 +5,7 @@ import app.electrical.core.model.Ats;
 import app.electrical.core.model.AtsState;
 import app.electrical.core.model.Busbar;
 import app.electrical.core.model.BusbarCoverage;
+import app.electrical.core.model.BusbarPhases;
 import app.electrical.core.model.BusbarType;
 import app.electrical.core.model.Device;
 import app.electrical.core.model.Element;
@@ -138,24 +139,14 @@ public final class ShortCircuitChecker {
         }
     }
 
-    /**
-     * L3 / L3N: a phase counter runs over the covered devices; per device the poles take the next phases and
-     * the last pole of a 2- or 4-pole device is N (feed 1 on L3N, unjoined on L3).
-     */
+    /** L3 / L3N: every covered pole joins the feed {@link BusbarPhases} assigns it (none when unjoined). */
     private static void joinRotating(Nodes nodes, Busbar busbar, List<Device> devices) {
-        int k = 0;
-        for (Device device : devices) {
-            int poles = device.poles().size();
-            int phasePoles = poles >= 3 ? 3 : 1;
-            // min(): tolerance for invalid content only; a pole-less device has no phase pole to join
-            // (it still advances the counter by one, like a 1-pole device)
-            for (int pole = 0; pole < Math.min(phasePoles, poles); pole++) {
-                int feed = BusbarType.PHASE_FEEDS.get((k + pole) % 3);
-                nodes.union(feed(busbar, feed), pole(device.id(), pole, PoleSide.INPUT));
-            }
-            k += phasePoles;
-            if ((poles == 2 || poles == 4) && busbar.type().hasNeutral()) {
-                nodes.union(feed(busbar, BusbarType.NEUTRAL_FEED), pole(device.id(), poles - 1, PoleSide.INPUT));
+        for (BusbarPhases.DevicePhases phases : BusbarPhases.assign(busbar.type(), devices)) {
+            for (int pole = 0; pole < phases.feeds().size(); pole++) {
+                int feed = phases.feeds().get(pole);
+                if (feed != BusbarPhases.UNJOINED) {
+                    nodes.union(feed(busbar, feed), pole(phases.device().id(), pole, PoleSide.INPUT));
+                }
             }
         }
     }

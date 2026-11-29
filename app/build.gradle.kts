@@ -32,7 +32,16 @@ application {
     mainClass = "app.electrical.app.ElectricalApp"
 }
 
+// JavaFX loads native libraries; Java 25 warns unless native access is enabled for the module
+val nativeAccess = "--enable-native-access=javafx.graphics"
+
+tasks.named<JavaExec>("run") {
+    jvmArgs(nativeAccess)
+}
+
 tasks.test {
+    // tests run on the class path (unnamed module)
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
     // Headless UI tests: Monocle software pipeline, no display needed.
     // Never touch the user's real panels from tests (the smoke test sets its own temp directory).
     systemProperty("electrical.data.dir", layout.buildDirectory.dir("test-data").get().asFile.absolutePath)
@@ -47,6 +56,7 @@ jlink {
     options = listOf("--strip-debug", "--no-header-files", "--no-man-pages", "--compress", "zip-6")
     launcher {
         name = "electrical"
+        jvmArgs = listOf(nativeAccess)
     }
     jpackage {
         imageName = "Electrical"
