@@ -31,6 +31,8 @@ public final class Colours {
     public static final String PART_EDGE = "#8d96a3";
     public static final String PART_STRONG = "#aeb4bd";
     public static final String FRAME = "#3b4658";
+    /** Casing of an energised wire on the light theme (print too). */
+    public static final String CASING = "#3b4658";
     public static final String CAPTION = "#1f2733";
     public static final String MUTED = "#55606f";
     public static final String INPUT = "#b26a00";

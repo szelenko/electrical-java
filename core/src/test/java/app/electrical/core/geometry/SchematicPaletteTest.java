@@ -23,7 +23,7 @@ class SchematicPaletteTest {
     void theLightPaletteHasTheWebLightValuesInFieldOrder() {
         assertThat(values(SchematicPalette.LIGHT)).containsExactly("#f4f6f9", "#ffffff", "#c3cad4", "#c9ced6", "#8a93a0",
                 "#fafbfc", "#e8ebef", "#cfd4dc", "#8d96a3", "#aeb4bd", "#3b4658", "#1f2733", "#55606f", "#0a64d6",
-                "#0a64d6", "#4f8fe0", "#b00020", "#e3e8ef", "#b26a00", "#fff0d0", "#0f7a63", "#d6f3ea");
+                "#0a64d6", "#4f8fe0", "#b00020", "#3b4658", "#b26a00", "#fff0d0", "#0f7a63", "#d6f3ea");
     }
 
     @Test
@@ -127,7 +127,7 @@ class SchematicPaletteTest {
         assertThat(s.atsCover).isEqualTo(Style.fill("#aeb4bd"));
         assertThat(s.blockBody("#cfd4dc")).isEqualTo(Style.box("#cfd4dc", "#3b4658", 6));
         assertThat(Styles.busbar("#cfd4dc")).isEqualTo(Style.box("#cfd4dc", "#5c4306", 4));
-        assertThat(Styles.STRIPES).isEqualTo(Style.box("none", "#f2c200", 40).withDash(30, 30));
+        assertThat(Styles.STRIPES).isEqualTo(Style.box("none", "#f2c200", 12).withDash(30, 30));
         assertThat(Styles.TEST_BUTTON).isEqualTo(Style.box("#f2c200", "#8a6d00", 4));
         assertThat(Styles.ATS_HANDLE).isEqualTo(Style.box("#c62828", "#7f1717", 5));
         assertThat(Styles.lever(true)).isEqualTo(Style.fill("#c62828"));

@@ -14,7 +14,7 @@ app/    app.electrical.app   — JavaFX UI; depends on core
 |---|---|
 | `model` | The immutable panel model: records (`Panel`, `PanelContent`, `Rail`, `Device`, `Ats`, `Accessory`, `TerminalBlock`, `Busbar`, `Wire`, `Endpoint` …), enums, `Limits` (every limit and unit constant, defined once) |
 | `validation` | `PanelValidator`: returns a list of violations `(path, code, params)`; never throws for invalid user data |
-| `shortcircuit` | `ShortCircuitChecker`: a pure function panel → short-circuit groups (union-find over terminals) |
+| `shortcircuit` | `Connectivity`: the shared connection graph (union-find over terminals: wires, conducting poles, ATS by state, terminal blocks, busbars); `ShortCircuitChecker`: a pure function panel → short-circuit groups over that graph; `Energisation`: a pure function panel → set of energised wires (a wire whose node is in the same component as an input cable wire) — drives the wire casing in the editor and the PDF |
 | `format` | `PanelCodec`: the JSON file format (the only place with Jackson) |
 | `storage` | `PanelStore`: one file per panel, atomic writes, directory lock, trash state, import/export; `DataDirectory` |
 | `geometry` | Drawing geometry in integer tenths of a millimetre (`PanelLayout`, `Terminals`) and the pure drawing primitives of the schematic (`SchematicArt`, `DeviceArt` …) shared by the screen and the PDF |

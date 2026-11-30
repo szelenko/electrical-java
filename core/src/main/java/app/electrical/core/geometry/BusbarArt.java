@@ -17,7 +17,7 @@ final class BusbarArt {
         List<Primitive> out = new ArrayList<>();
         out.add(rect(box.x(), box.y(), box.w(), box.h(), 10, Styles.busbar(Colours.itemFill(box.colour()))));
         if (box.colour() == ItemColour.GREEN_YELLOW) {
-            out.add(rect(box.x(), box.y(), box.w(), box.h(), 10, Styles.STRIPES));
+            out.add(Styles.stripes(box.x(), box.y(), box.w(), box.h(), Styles.STRIPES_INSET_BUSBAR));
         }
         for (BusbarBox.PoleLabel label : box.poleLabels()) {
             out.add(phaseLabel(s, label.x(), box.y() + box.h() / 2.0, label.text(), Anchor.MIDDLE));

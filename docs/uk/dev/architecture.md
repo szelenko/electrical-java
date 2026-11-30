@@ -14,7 +14,7 @@ app/    app.electrical.app   — інтерфейс на JavaFX; залежит�
 |---|---|
 | `model` | Незмінна модель щита: records (`Panel`, `PanelContent`, `Rail`, `Device`, `Ats`, `Accessory`, `TerminalBlock`, `Busbar`, `Wire`, `Endpoint` …), перелічення, `Limits` (усі ліміти й одиниці — в одному місці) |
 | `validation` | `PanelValidator`: повертає список порушень `(path, code, params)`; ніколи не кидає виняток через некоректні дані користувача |
-| `shortcircuit` | `ShortCircuitChecker`: чиста функція «щит → групи коротких замикань» (union-find по клемах) |
+| `shortcircuit` | `Connectivity`: спільний граф з'єднань (union-find по клемах: проводи, провідні полюси, АВР за станом, клемні блоки, шини); `ShortCircuitChecker`: чиста функція «щит → групи коротких замикань» над цим графом; `Energisation`: чиста функція «щит → множина проводів під напругою» (провід, вузол якого в одній компоненті з проводом вхідного кабелю) — керує обводкою проводу на схемі й у PDF |
 | `format` | `PanelCodec`: формат JSON-файла (єдине місце з Jackson) |
 | `storage` | `PanelStore`: файл на щит, атомарний запис, блокування теки, стан кошика, імпорт/експорт; `DataDirectory` |
 | `geometry` | Геометрія креслення в цілих десятих міліметра (`PanelLayout`, `Terminals`) і чисті примітиви малювання схеми (`SchematicArt`, `DeviceArt` …), спільні для екрана й PDF |

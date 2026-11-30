@@ -28,7 +28,7 @@ Change the length by **dragging the right edge** of the selected busbar (the han
 
 ![Busbar properties](../../images/en/props-busbar.png){ width=300 loading=lazy }
 
-The form: **Type**, **Number of devices**, **Colour** (appearance only), **Delete busbar**. Up to 30 busbars per rail.
+The form: **Type**, **Number of devices**, **Colour** (appearance only; a green-yellow busbar has a green body with a thin yellow dashed frame inside), **Delete busbar**. Up to 30 busbars per rail.
 
 ## Electrical meaning
 

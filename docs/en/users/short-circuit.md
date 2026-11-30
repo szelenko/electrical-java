@@ -22,6 +22,7 @@ What joins potential:
 
 - The wires of the group are highlighted with a **magenta halo** (a colour that is none of the wire colours) on the diagram.
 - Below the diagram: "Short circuits: N" and a line per group: **Sources** (which wires of input cables met) and the group's **wires**. The **Show on diagram** button selects and highlights the wires of the group.
+- The casing of a wire is a separate indication based on the same connections: it only shows that the wire is energised and does not change with a short circuit. The halo (wider than the casing) stays visible around it. See [Wires](wires.md).
 - The count is also in the "Contents table" and in the PDF stamp.
 
 ![The list of short circuits](../../images/en/short-circuit-list.png){ loading=lazy }

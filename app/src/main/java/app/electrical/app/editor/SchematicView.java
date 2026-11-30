@@ -14,11 +14,13 @@ import app.electrical.core.geometry.Part;
 import app.electrical.core.geometry.PathCommand;
 import app.electrical.core.geometry.Pt;
 import app.electrical.core.geometry.RailBox;
+import app.electrical.core.geometry.SchematicArt;
 import app.electrical.core.geometry.SchematicPalette;
 import app.electrical.core.geometry.Styles;
 import app.electrical.core.geometry.Terminals;
 import app.electrical.core.model.PanelContent;
 import app.electrical.core.model.Wire;
+import app.electrical.core.shortcircuit.Energisation;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -74,7 +76,6 @@ public final class SchematicView extends Region {
     private static final double DEVICE_SELECT_WIDTH = 14;
     private static final double BEND_R = 30;
     private static final double START_RING_R = 34;
-    private static final double CASING_EXTRA = 6;
     private static final double TOOLTIP_DELAY_MS = 600;
     private static final double CACHE_IDLE_MS = 250;
 
@@ -109,6 +110,8 @@ public final class SchematicView extends Region {
     private Drawing shown;
     private PanelContent shownContent;
     private PanelContent busbarsOf;
+    private PanelContent energisedOf;
+    private Set<String> energised = Set.of();
     private Set<String> invalidBusbars = Set.of();
     private boolean previewing;
     private boolean gestureActive;
@@ -479,16 +482,25 @@ public final class SchematicView extends Region {
         return invalidBusbars;
     }
 
+    /** The energised wires of the shown content, computed live (also while a drag previews another content). */
+    private Set<String> energisedWires() {
+        if (energisedOf != shownContent) {
+            energisedOf = shownContent;
+            energised = Energisation.energisedWires(shownContent);
+        }
+        return energised;
+    }
+
     /** What the decoration of a wire depends on (read once per refresh). */
-    private record WireLook(Set<String> focused, Set<ItemRef> invalid, ItemRef selected, boolean casing,
+    private record WireLook(Set<String> focused, Set<ItemRef> invalid, ItemRef selected, Set<String> energised,
                             Color selection, Color error) {
     }
 
     private WireLook wireLook(Set<ItemRef> invalid) {
         SchematicPalette p = palette.get();
         return new WireLook(model.focusedWiresProperty().get(), invalid, model.selectionProperty().get(),
-                // a dark theme gives every wire a thin light casing (50 % opacity) so the wires stay visible
-                p.equals(SchematicPalette.DARK), Color.web(p.selection()), Color.web(p.error()));
+                // an energised wire gets a casing (both themes); the others none
+                energisedWires(), Color.web(p.selection()), Color.web(p.error()));
     }
 
     private Set<ItemRef> invalidItems() {
@@ -533,9 +545,7 @@ public final class SchematicView extends Region {
             byId.put(w.id(), w);
         }
         Set<String> decorated = new HashSet<>(look.focused());
-        if (look.casing()) {
-            decorated.addAll(byId.keySet());
-        }
+        decorated.addAll(look.energised());
         invalid.stream().filter(r -> r.kind() == ItemRef.Kind.WIRE).forEach(r -> decorated.add(r.id()));
         if (sel != null && sel.kind() == ItemRef.Kind.WIRE) {
             decorated.add(sel.id());
@@ -561,13 +571,6 @@ public final class SchematicView extends Region {
         }
         Group extra = new Group();
         double width = Styles.wireWidth(wire.crossSection());
-        if (look.casing()) {
-            Path outline = PartNodes.path(PathCommand.rounded(points.get()));
-            outline.setStroke(Color.web(palette.get().casing(), 0.5));
-            outline.setStrokeWidth(width + CASING_EXTRA);
-            outline.setStrokeLineJoin(StrokeLineJoin.ROUND);
-            extra.getChildren().add(outline);
-        }
         Path path = PartNodes.path(PathCommand.rounded(points.get()));
         path.setStrokeLineJoin(StrokeLineJoin.ROUND);
         if (look.focused().contains(id)) {
@@ -576,6 +579,13 @@ public final class SchematicView extends Region {
             halo.setStrokeWidth(width + WIRE_FOCUS_EXTRA);
             halo.setStrokeLineJoin(StrokeLineJoin.ROUND);
             extra.getChildren().add(halo);
+        }
+        if (look.energised().contains(id)) {
+            Path outline = PartNodes.path(PathCommand.rounded(points.get()));
+            outline.setStroke(Color.web(palette.get().casing()));
+            outline.setStrokeWidth(width + SchematicArt.CASING_EXTRA);
+            outline.setStrokeLineJoin(StrokeLineJoin.ROUND);
+            extra.getChildren().add(outline);
         }
         ItemRef sel = look.selected();
         boolean bad = look.invalid().contains(new ItemRef(ItemRef.Kind.WIRE, id));

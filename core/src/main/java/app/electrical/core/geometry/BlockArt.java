@@ -18,7 +18,7 @@ final class BlockArt {
         List<Primitive> out = new ArrayList<>();
         out.add(rect(box.x(), box.y(), box.w(), box.h(), 8, s.blockBody(Colours.itemFill(block.colour()))));
         if (block.colour() == ItemColour.GREEN_YELLOW) {
-            out.add(rect(box.x(), box.y(), box.w(), box.h(), 8, Styles.STRIPES));
+            out.add(Styles.stripes(box.x(), box.y(), box.w(), box.h(), Styles.STRIPES_INSET));
         }
         if (box.onRail()) {
             double cx = box.x() + Geometry.MODULE / 2.0;

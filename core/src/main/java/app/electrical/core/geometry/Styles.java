@@ -19,7 +19,12 @@ public final class Styles {
     public static final String DISPLAY = "#1c1f24";
     public static final String TRANSIT = "#e0a100";
 
-    public static final Style STRIPES = box(Style.NONE, Colours.YELLOW, 40).withDash(30, 30);
+    public static final Style STRIPES = box(Style.NONE, Colours.YELLOW, 12).withDash(30, 30);
+    /** Inset of the green-yellow frame from a block body edge: (12 + 6) / 2, tenths of a mm. */
+    public static final double STRIPES_INSET = 9;
+    /** Inset of the green-yellow frame from a busbar body edge: (12 + 4) / 2, tenths of a mm. */
+    public static final double STRIPES_INSET_BUSBAR = 8;
+    private static final double STRIPES_RADIUS = 2;
     public static final Style TRANSIT_MARK = fill(TRANSIT);
     public static final Style TEST_BUTTON = box(Colours.YELLOW, "#8a6d00", 4);
     public static final Style DISPLAY_FILL = fill(DISPLAY);
@@ -66,6 +71,12 @@ public final class Styles {
         symbolFill = fill(p.caption());
         atsBody = box(p.device(), p.frame(), 6);
         atsCover = fill(p.partStrong());
+    }
+
+    /** The green-yellow marking: a thin dashed frame inside a body rect (never a negative size). */
+    static Primitive stripes(double x, double y, double w, double h, double inset) {
+        return Art.rect(x + inset, y + inset, Math.max(0, w - 2 * inset),
+                Math.max(0, h - 2 * inset), STRIPES_RADIUS, STRIPES);
     }
 
     /** The paint of a palette. */

@@ -25,6 +25,8 @@ public final class SchematicArt {
     /** Halo width beyond the wire width: 2 mm (panel-domain "Styles"). */
     private static final double HALO_EXTRA = 20;
     private static final double HALO_OPACITY = 0.5;
+    /** Casing width beyond the wire (tenths of a mm). */
+    public static final double CASING_EXTRA = 6;
 
     private SchematicArt() {
     }
@@ -35,6 +37,15 @@ public final class SchematicArt {
      */
     public static Drawing of(PanelContent content, Captions captions, Set<String> shortCircuitWireIds,
                              SchematicPalette palette) {
+        return of(content, captions, shortCircuitWireIds, Set.of(), palette);
+    }
+
+    /**
+     * As {@link #of(PanelContent, Captions, Set, SchematicPalette)}, and every wire in {@code energisedWireIds} gets
+     * the palette's casing under it (print: the PDF; the editor draws its casing as a live overlay and passes none).
+     */
+    public static Drawing of(PanelContent content, Captions captions, Set<String> shortCircuitWireIds,
+                             Set<String> energisedWireIds, SchematicPalette palette) {
         Styles s = Styles.of(palette);
         Layout layout = PanelLayout.compute(content);
         List<Part> parts = new ArrayList<>();
@@ -50,7 +61,8 @@ public final class SchematicArt {
         }
         // wires lie under the bodies; contacts and feeds come above them
         for (Wire wire : content.wires()) {
-            wirePart(layout, wire, shortCircuitWireIds.contains(wire.id())).ifPresent(parts::add);
+            wirePart(layout, wire, shortCircuitWireIds.contains(wire.id()), palette, energisedWireIds.contains(wire.id()))
+                    .ifPresent(parts::add);
         }
         for (CableBox box : layout.cableBoxes()) {
             parts.add(new Part(Part.Kind.CABLE_BOX, box.id(), CableArt.body(s, box, captions)));
@@ -120,6 +132,12 @@ public final class SchematicArt {
 
     /** The part of one wire in a layout (the same shapes as in {@link #of}); empty when an endpoint does not exist. */
     public static Optional<Part> wirePart(Layout layout, Wire wire, boolean shortCircuit) {
+        return wirePart(layout, wire, shortCircuit, SchematicPalette.LIGHT, false);
+    }
+
+    /** As above; an energised wire gets the palette's casing (full opacity) between its halo and colour. */
+    private static Optional<Part> wirePart(Layout layout, Wire wire, boolean shortCircuit, SchematicPalette palette,
+                                           boolean energised) {
         return Terminals.wirePolyline(layout, wire).map(points -> {
             List<PathCommand> path = PathCommand.rounded(points);
             double width = Styles.wireWidth(wire.crossSection());
@@ -127,6 +145,9 @@ public final class SchematicArt {
             if (shortCircuit) {
                 out.add(new Primitive.Path(path, Style.line(Colours.SHORT_CIRCUIT_HALO, width + HALO_EXTRA)
                         .withStrokeOpacity(HALO_OPACITY).roundJoined()));
+            }
+            if (energised) {
+                out.add(new Primitive.Path(path, Style.line(palette.casing(), width + CASING_EXTRA).roundJoined()));
             }
             out.add(new Primitive.Path(path, Style.line(Colours.of(wire.colour()), width).roundJoined()));
             if (wire.colour() == WireColour.GREEN_YELLOW) {

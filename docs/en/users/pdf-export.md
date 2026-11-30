@@ -19,7 +19,7 @@ The PDF contains the **saved** version of the panel. If there are unsaved change
 
 ## What is in the document
 
-1. **The first page** — the diagram as vectors, fitted to the printable area; always **light**, whatever the application theme; short circuits are marked with the halo.
+1. **The first page** — the diagram as vectors, fitted to the printable area; always **light**, whatever the application theme; energised wires have the casing (dark in the PDF); short circuits are marked with the halo.
 2. **Contents table pages** — the same text as the "Contents table" in the editor, in the interface language; so a document is always in one language. A cell is cut to 500 characters ("…"), a row has up to 10 cells, a row taller than a page is split between pages.
 3. **A stamp** on every page: the panel name, the export date, the number of short circuits (when there are any), "Page X of Y".
 

@@ -14,7 +14,7 @@ public record SchematicPalette(String canvas, String sheet, String border, Strin
     public static final SchematicPalette LIGHT = new SchematicPalette(
             Colours.CANVAS, Colours.SHEET, Colours.BORDER, Colours.RAIL, Colours.RAIL_EDGE, Colours.DEVICE,
             Colours.DEVICE_ALT, Colours.PART, Colours.PART_EDGE, Colours.PART_STRONG, Colours.FRAME,
-            Colours.CAPTION, Colours.MUTED, "#0a64d6", "#0a64d6", "#4f8fe0", "#b00020", "#e3e8ef",
+            Colours.CAPTION, Colours.MUTED, "#0a64d6", "#0a64d6", "#4f8fe0", "#b00020", Colours.CASING,
             Colours.INPUT, Colours.INPUT_FILL, Colours.OUTPUT, Colours.OUTPUT_FILL);
 
     public static final SchematicPalette DARK = new SchematicPalette(

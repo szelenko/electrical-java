@@ -19,7 +19,7 @@ The palette button in the top bar opens the **Appearance** menu:
 - **Mode**: **Light**, **Dark**, **System** (follows the OS theme).
 - **Palette**: **Blue**, **Green**, **Orange**, **Violet** (the accent colour).
 
-Together these are eight themes. Only the "chrome" of the diagram changes (sheet background, rails, device bodies, captions, highlights). **Wire colours, the green-yellow dash and the short-circuit halo** do not depend on the theme; in the dark theme every wire gets a thin light casing. The PDF is always light.
+Together these are eight themes. Only the "chrome" of the diagram changes (sheet background, rails, device bodies, captions, highlights). **Wire colours, the green-yellow dash and the short-circuit halo** do not depend on the theme; the casing of an energised wire (see [Wires](wires.md)) is light in the dark theme and dark in the light theme. The PDF is always light.
 
 ![The editor in the dark theme](../../images/en/editor-dark.png){ loading=lazy }
 

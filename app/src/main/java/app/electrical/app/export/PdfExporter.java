@@ -11,6 +11,7 @@ import app.electrical.core.pdf.ContentTable;
 import app.electrical.core.pdf.Orientation;
 import app.electrical.core.pdf.PageGeometry;
 import app.electrical.core.pdf.Paper;
+import app.electrical.core.shortcircuit.Energisation;
 import app.electrical.core.shortcircuit.ShortCircuit;
 import app.electrical.core.shortcircuit.ShortCircuitChecker;
 import java.io.IOException;
@@ -44,7 +45,8 @@ public final class PdfExporter {
         List<ShortCircuit> shortCircuits = ShortCircuitChecker.check(content);
         Set<String> wireIds = shortCircuits.stream().flatMap(group -> group.wireIds().stream())
                 .collect(Collectors.toSet());
-        Drawing drawing = SchematicArt.of(content, DrawingCaptions.of(texts), wireIds, SchematicPalette.LIGHT);
+        Drawing drawing = SchematicArt.of(content, DrawingCaptions.of(texts), wireIds,
+                Energisation.energisedWires(content), SchematicPalette.LIGHT);
         ContentTable.Table table = ContentTable.build(content, shortCircuits, texts, texts.get("panels.view.showTable"));
         PdfDocument.Stamp stamp = new PdfDocument.Stamp(panel.name(), STAMP_DATE.format(now), shortCircuits.size(),
                 texts.get("pdf.stamp.page"), texts.get("pdf.stamp.of"), texts.get("pdf.stamp.shortCircuits"));

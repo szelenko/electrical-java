@@ -1,6 +1,6 @@
 # Terminal blocks
 
-A terminal block is a **bar**: all its contacts are electrically joined. It can serve any line (phase, N, PE) — the potential comes only from what is wired to it. A block has a colour (grey by default or one of the six wire colours) and a name (up to 16 characters).
+A terminal block is a **bar**: all its contacts are electrically joined. It can serve any line (phase, N, PE) — the potential comes only from what is wired to it. A block has a colour (grey by default or one of the six wire colours) and a name (up to 16 characters). A green-yellow block has a green body with a thin yellow dashed frame inside the body (it never extends beyond it).
 
 ## A block on a rail
 

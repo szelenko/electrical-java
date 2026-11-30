@@ -8,6 +8,7 @@ import app.electrical.core.model.AccessoryType;
 import app.electrical.core.model.Ats;
 import app.electrical.core.model.AtsState;
 import app.electrical.core.model.Bend;
+import app.electrical.core.model.Busbar;
 import app.electrical.core.model.BusbarType;
 import app.electrical.core.model.CableSide;
 import app.electrical.core.model.CableWire;
@@ -18,11 +19,13 @@ import app.electrical.core.model.DeviceStyle;
 import app.electrical.core.model.Element;
 import app.electrical.core.model.Endpoint;
 import app.electrical.core.model.InputCable;
+import app.electrical.core.model.ItemColour;
 import app.electrical.core.model.OutputCable;
 import app.electrical.core.model.OutputLoad;
 import app.electrical.core.model.PanelContent;
 import app.electrical.core.model.Phases;
 import app.electrical.core.model.Pole;
+import app.electrical.core.model.TerminalBlock;
 import app.electrical.core.model.Wire;
 import app.electrical.core.model.WireColour;
 import app.electrical.core.support.Panels;
@@ -77,7 +80,7 @@ final class FullPrintPanel {
                 ats(24, 8, 3, AtsState.A, Phases.ONE),
                 ats(25, 11, 3, AtsState.B, Phases.ONE),
                 ats(26, 14, 3, AtsState.OFF, Phases.ONE)),
-                List.of(Panels.block(40, 18, 1, 4)),
+                List.of(Panels.block(40, 18, 1, 4), green(Panels.block(42, 20, 1, 3))),
                 List.of(Panels.busbar(60, BusbarType.LN, 20, 2)));
         var rail2 = Panels.rail(11, List.<Element>of(
                 device(70, 0, 2, 2, DeviceStyle.RCBO, true, "QFD", "D1"),
@@ -89,7 +92,7 @@ final class FullPrintPanel {
                 accessory(76, 12, 3, AccessoryType.SOCKET, AccessoryPhases.NONE, "", "XS1", false),
                 accessory(77, 15, 1, AccessoryType.LAMP, AccessoryPhases.ONE, "", "", false),
                 accessory(78, 16, 1, AccessoryType.LAMP, AccessoryPhases.THREE, "HL", "", true)),
-                List.of(), List.of());
+                List.of(), List.of(green(Panels.busbar(62, BusbarType.L, 70, 2))));
         var rail3 = Panels.rail(12, List.<Element>of(
                 plain(100, 0, 1, 1), plain(101, 1, 1, 2), plain(102, 2, 1, 3), plain(103, 3, 1, 4),
                 device(104, 5, 4, 4, DeviceStyle.VOLTAGE_RELAY, true, "", "", false, false, false, true),
@@ -101,7 +104,7 @@ final class FullPrintPanel {
                         new InputCable(id(4), "", 2300, 5000, 400, wires(WireColour.GREEN_YELLOW, 5))),
                 List.of(new OutputCable(id(6), "", "", OutputLoad.SOCKET, wires(WireColour.BLACK, 7)),
                         new OutputCable(id(8), "Світло", "", OutputLoad.LIGHTING, wires(WireColour.BLACK, 9))),
-                List.of(Panels.block(50, 0, 2, 4)), List.of(Panels.block(51, 2, 1, 2)),
+                List.of(Panels.block(50, 0, 2, 4), green(Panels.block(52, 4, 1, 2))), List.of(Panels.block(51, 2, 1, 2)),
                 List.of(rail1, rail2, rail3), List.of(
                 wire(33, WireColour.BROWN, Panels.feed(60, 0), Panels.tb(40, 1, ContactSide.LEFT), bend(-400, 300)),
                 wire(34, WireColour.BROWN, Panels.tb(50, 0, ContactSide.TOP), Panels.tb(51, 0, ContactSide.BOTTOM)),
@@ -109,6 +112,15 @@ final class FullPrintPanel {
                         bend(6000, -300), bend(6000, 4000)),
                 wire(36, WireColour.BROWN, Panels.cableWire(9), Panels.tb(40, 3, ContactSide.LEFT),
                         bend(5000, 9000), bend(200, 9000))));
+    }
+
+    private static TerminalBlock green(TerminalBlock b) {
+        return new TerminalBlock(b.id(), b.offsetModules(), b.widthModules(), b.terminalCount(),
+                ItemColour.GREEN_YELLOW, b.label());
+    }
+
+    private static Busbar green(Busbar b) {
+        return new Busbar(b.id(), b.type(), ItemColour.GREEN_YELLOW, b.firstElementId(), b.count());
     }
 
     private static Bend bend(int x, int y) {

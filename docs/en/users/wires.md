@@ -45,4 +45,14 @@ Every change of bends is one undo step. When you move a device or change the rai
 
 ## How wires are drawn
 
-Wires are drawn **under** the bodies of devices, blocks, busbars and cable boxes; terminals, cable wire points, busbar feeds and toggle zones are drawn **above** the wires. A green-yellow wire is drawn green with a yellow dash. In the dark theme every wire gets a thin light casing so that it stays visible.
+Wires are drawn **under** the bodies of devices, blocks, busbars and cable boxes; terminals, cable wire points, busbar feeds and toggle zones are drawn **above** the wires. A green-yellow wire is drawn green with a yellow dash.
+
+## Wire casing: is it live
+
+The casing (an opaque outline around the wire) shows that the wire is **energised**: it is connected to an input cable wire through switched-on devices.
+
+- A wire has a casing when, through conducting connections — other panel wires, switched-on devices and transit poles, busbars, terminal blocks, an ATS in state A or B — it reaches an input cable wire. Input N and PE count as energised too.
+- Behind a switched-off breaker, behind an ATS in state 0, and behind coil and accessory terminals (they join nothing) there is no casing.
+- The casing colour follows the theme: light in the dark theme, dark in the light theme. In the PDF it is always dark.
+- The casing updates instantly when you switch a device or an ATS on or off, or change wires or busbars.
+- The short-circuit halo stays visible around the casing: the halo is wider, so it shows at the edges. A short circuit does not change the casing itself.

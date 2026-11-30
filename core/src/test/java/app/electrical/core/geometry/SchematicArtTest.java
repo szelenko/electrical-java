@@ -7,7 +7,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import app.electrical.core.model.AccessoryType;
 import app.electrical.core.model.AtsState;
 import app.electrical.core.model.Bend;
+import app.electrical.core.model.Busbar;
 import app.electrical.core.model.BusbarType;
+import app.electrical.core.model.ItemColour;
+import app.electrical.core.model.TerminalBlock;
+import app.electrical.core.model.ContactSide;
 import app.electrical.core.model.CrossSection;
 import app.electrical.core.model.DeviceStyle;
 import app.electrical.core.model.Element;
@@ -409,5 +413,108 @@ class SchematicArtTest {
         assertThat(primitives(d, Part.Kind.BUSBAR, id(60))).isNotEmpty();
         assertThat(primitives(d, Part.Kind.BUSBAR_FEEDS, id(60)).stream().filter(Primitive.Circle.class::isInstance))
                 .hasSize(4);
+    }
+
+    // ---- wire casing (energisation) and green-yellow stripes ----
+
+    private static PanelContent oneWire() {
+        return Panels.withWires(base(), Panels.wire(70, Panels.source(1), Panels.source(2)));
+    }
+
+    private static List<Primitive> wirePrimitives(Drawing d) {
+        return primitives(d, Part.Kind.WIRE, id(70));
+    }
+
+    @Test
+    void anEnergisedWireHasTheCasingFirstAtFullOpacityAndSixWider() {
+        for (SchematicPalette palette : List.of(SchematicPalette.LIGHT, SchematicPalette.DARK)) {
+            Drawing d = SchematicArt.of(oneWire(), FullPrintPanel.UK, Set.of(), Set.of(id(70)), palette);
+
+            List<Primitive> prims = wirePrimitives(d);
+            assertThat(prims).hasSize(2);
+            Style casing = ((Primitive.Path) prims.get(0)).style();
+            Style wire = ((Primitive.Path) prims.get(1)).style();
+            assertThat(casing.stroke()).isEqualTo(palette.casing());
+            assertThat(casing.strokeOpacity()).isEqualTo(1);
+            assertThat(casing.strokeWidth()).isEqualTo(wire.strokeWidth() + 6).isEqualTo(Styles.wireWidth(
+                    CrossSection.MM2_2_5) + SchematicArt.CASING_EXTRA);
+        }
+    }
+
+    @Test
+    void theLayersOfAWireAreHaloThenCasingThenTheWire() {
+        Drawing d = SchematicArt.of(oneWire(), FullPrintPanel.UK, Set.of(id(70)), Set.of(id(70)), SchematicPalette.LIGHT);
+
+        List<Primitive> prims = wirePrimitives(d);
+        assertThat(prims).hasSize(3);
+        assertThat(((Primitive.Path) prims.get(0)).style().stroke()).isEqualTo(Colours.SHORT_CIRCUIT_HALO);
+        assertThat(((Primitive.Path) prims.get(1)).style().stroke()).isEqualTo("#3b4658");
+        assertThat(((Primitive.Path) prims.get(2)).style().stroke()).isEqualTo(Colours.BROWN);
+    }
+
+    @Test
+    void aWireThatIsNotEnergisedHasNoCasing() {
+        Drawing d = SchematicArt.of(oneWire(), FullPrintPanel.UK, Set.of(), Set.of(id(71)), SchematicPalette.LIGHT);
+
+        assertThat(wirePrimitives(d)).hasSize(1);
+        assertThat(((Primitive.Path) wirePrimitives(d).get(0)).style().stroke()).isEqualTo(Colours.BROWN);
+    }
+
+    @Test
+    void theOldOverloadDrawsNoCasing() {
+        assertThat(wirePrimitives(draw(oneWire()))).hasSize(1);
+        assertThat(wirePrimitives(draw(oneWire(), Set.of(id(70)), SchematicPalette.LIGHT))).hasSize(2);
+    }
+
+    @Test
+    void stripesAreAThinDashedFrameInsideTheBlockBody() {
+        Primitive.Rect r = (Primitive.Rect) Styles.stripes(100, 200, 175, 900, Styles.STRIPES_INSET);
+
+        assertThat(r.x()).isEqualTo(109);
+        assertThat(r.y()).isEqualTo(209);
+        assertThat(r.w()).isEqualTo(157);
+        assertThat(r.h()).isEqualTo(882);
+        assertThat(r.rx()).isEqualTo(2);
+        assertThat(r.style()).isSameAs(Styles.STRIPES);
+    }
+
+    @Test
+    void busbarStripesUseTheSmallerInset() {
+        Primitive.Rect r = (Primitive.Rect) Styles.stripes(0, 0, 400, 60, Styles.STRIPES_INSET_BUSBAR);
+
+        assertThat(r.x()).isEqualTo(8);
+        assertThat(r.y()).isEqualTo(8);
+        assertThat(r.w()).isEqualTo(384);
+        assertThat(r.h()).isEqualTo(44);
+    }
+
+    @Test
+    void stripesOfATinyBodyClampToZeroSize() {
+        Primitive.Rect r = (Primitive.Rect) Styles.stripes(0, 0, 10, 4, Styles.STRIPES_INSET);
+
+        assertThat(r.w()).isZero();
+        assertThat(r.h()).isZero();
+    }
+
+    @Test
+    void aGreenYellowBlockAndBusbarDrawTheInsetFrame() {
+        TerminalBlock gy = new TerminalBlock(id(40), 4, 1, 2,
+                ItemColour.GREEN_YELLOW, "");
+        PanelContent c = Panels.withRails(base(), Panels.rail(1, List.<Element>of(Panels.breaker(1, 0, 2, 2),
+                Panels.breaker(2, 2, 2, 2)), List.of(gy), List.of(new Busbar(id(60),
+                BusbarType.LN, ItemColour.GREEN_YELLOW, id(1), 2))));
+        Drawing d = draw(c);
+
+        for (String partId : List.of(id(40), id(60))) {
+            List<Primitive> prims = d.parts().stream().filter(p -> p.id().equals(partId)
+                    && (p.kind() == Part.Kind.RAIL_BLOCK || p.kind() == Part.Kind.BUSBAR))
+                    .flatMap(p -> p.primitives().stream()).toList();
+            Primitive.Rect body = (Primitive.Rect) prims.get(0);
+            Primitive.Rect frame = prims.stream().filter(p -> p instanceof Primitive.Rect r && r.style() == Styles.STRIPES)
+                    .map(Primitive.Rect.class::cast).findFirst().orElseThrow();
+            double inset = partId.equals(id(40)) ? Styles.STRIPES_INSET : Styles.STRIPES_INSET_BUSBAR;
+            assertThat(frame.x()).isEqualTo(body.x() + inset);
+            assertThat(frame.w()).isEqualTo(body.w() - 2 * inset);
+        }
     }
 }
