@@ -169,7 +169,19 @@ Run from this directory:
 ./gradlew :app:jpackage                  # native installer (needs the platform's packaging tools)
 ./gradlew :app:dist                      # .deb + AppImage + Windows setup -> app/build/dist
 ./gradlew :app:screenshots               # documentation screenshots -> docs/images (not part of check)
+./gradlew test jacocoTestReport jacocoAggregateReport   # coverage (not part of check, no thresholds)
 ```
+
+### Coverage (JaCoCo)
+
+`./gradlew test jacocoTestReport jacocoAggregateReport` runs the tests and writes HTML + XML reports:
+
+- `core/build/reports/jacoco/test/html/index.html` (XML: `core/build/reports/jacoco/test/jacocoTestReport.xml`)
+- `app/build/reports/jacoco/test/html/index.html` (XML: `app/build/reports/jacoco/test/jacocoTestReport.xml`)
+- both modules merged: `build/reports/jacoco/jacocoAggregateReport/html/index.html`
+
+Only the `test` task is measured (the tagged `screenshots` task has the agent disabled). The report tasks do
+not run tests themselves; run `test` in the same invocation. JaCoCo is 0.8.14 (`gradle/libs.versions.toml`).
 
 ## Layout
 

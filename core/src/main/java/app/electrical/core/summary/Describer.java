@@ -157,7 +157,7 @@ public final class Describer {
 
     private String describePanelWire(Wire wire, int index) {
         return t.get("domain.panelWire.full", "n", index + 1, "colour", colourName(wire.colour()),
-                "crossSection", wire.crossSection().code(), "from", describeEndpoint(wire.start()),
+                "crossSection", new BigDecimal(wire.crossSection().code()), "from", describeEndpoint(wire.start()),
                 "to", describeEndpoint(wire.end()));
     }
 

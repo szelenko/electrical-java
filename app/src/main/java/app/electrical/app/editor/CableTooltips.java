@@ -3,8 +3,8 @@ package app.electrical.app.editor;
 import app.electrical.core.model.InputCable;
 import app.electrical.core.model.OutputCable;
 import app.electrical.core.model.PanelContent;
+import app.electrical.core.summary.Describer;
 import app.electrical.core.summary.Translate;
-import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -28,9 +28,9 @@ final class CableTooltips {
         for (int i = 0; i < content.inputCables().size(); i++) {
             InputCable cable = content.inputCables().get(i);
             String rating = messages.get("domain.units.rating",
-                    "v", decimal(cable.voltageTenths(), 1),
-                    "f", decimal(cable.frequencyHundredths(), 2),
-                    "s", decimal(cable.crossSectionHundredths(), 2));
+                    "v", Describer.decimal(cable.voltageTenths(), 1),
+                    "f", Describer.decimal(cable.frequencyHundredths(), 2),
+                    "s", Describer.decimal(cable.crossSectionHundredths(), 2));
             tooltips.put(cable.id(), tooltip(messages, messages.get("editor.canvas.inputCaption", "n", i + 1),
                     cable.label(), messages.get("editor.canvas.inputCableTitle", "rating", rating)));
         }
@@ -48,10 +48,5 @@ final class CableTooltips {
         String head = Stream.of(caption, label).filter(part -> !part.isEmpty())
                 .collect(Collectors.joining(HEAD_SEPARATOR));
         return messages.get("editor.canvas.cableTooltip", "head", head, "detail", detail);
-    }
-
-    /** A fixed-scale integer as a plain decimal without trailing zeros ({@code 2300, 1} gives {@code 230}). */
-    static String decimal(int scaled, int scale) {
-        return BigDecimal.valueOf(scaled, scale).stripTrailingZeros().toPlainString();
     }
 }

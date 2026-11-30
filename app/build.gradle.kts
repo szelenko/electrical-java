@@ -198,6 +198,8 @@ tasks.register<Test>("screenshots") {
         includeTags("screenshots")
     }
     headlessFx()
+    // no coverage agent: coverage is measured from the `test` task only
+    extensions.configure<JacocoTaskExtension> { isEnabled = false }
     // a virtual screen larger than the 1440 x 900 window of the screenshots
     systemProperty("headless.geometry", "1920x1080")
     systemProperty("electrical.screenshots.dir", rootProject.layout.projectDirectory.dir("docs/images").asFile.absolutePath)

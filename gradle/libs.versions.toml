@@ -11,6 +11,8 @@ testfx = "4.0.18"
 monocle = "21.0.2"
 hamcrest = "2.1"
 pdfbox = "3.0.8"
+# Coverage reporting (class file version 69 / Java 25 needs 0.8.14+)
+jacoco = "0.8.14"
 
 # Packaging tools downloaded by :app:windowsRuntime / :app:appImage (cached in app/build/downloads, SHA-256 verified).
 # The Temurin jmods must be exactly the host JDK's version (25.0.5.1+2) for the cross-jlink (checked by the build).

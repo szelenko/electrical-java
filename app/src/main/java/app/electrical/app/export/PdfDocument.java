@@ -164,8 +164,10 @@ final class PdfDocument {
                 y += headingH + H2_BOTTOM_MM * PT_PER_MM;
             }
             first = false;
+            boolean underHeading = heading;
             for (List<String> row : rows) {
-                row(row, columns);
+                row(row, columns, underHeading);
+                underHeading = false;
             }
         }
     }
@@ -205,9 +207,10 @@ final class PdfDocument {
 
     /**
      * Draws a row. A row stays whole on one page when it fits on a page; a taller one is split between lines onto
-     * the following pages, never drawn past the bottom margin.
+     * the following pages, never drawn past the bottom margin. The first row under a heading is never moved away from
+     * it: when it does not fit under the heading it is split there instead, so a heading is never left alone.
      */
-    private void row(List<String> row, int columns) throws IOException {
+    private void row(List<String> row, int columns, boolean underHeading) throws IOException {
         List<List<String>> cells = wrapCells(row, columns);
         int total = lineCount(cells);
         int pageLines = linesFitting(PageGeometry.MARGIN_TOP_MM * PT_PER_MM);
@@ -215,13 +218,14 @@ final class PdfDocument {
         while (done < total) {
             int remaining = total - done;
             int fit = linesFitting(y);
-            boolean atPageTop = y <= PageGeometry.MARGIN_TOP_MM * PT_PER_MM + 1;
+            boolean atPageTop = y <= PageGeometry.MARGIN_TOP_MM * PT_PER_MM + 1
+                    || (underHeading && done == 0 && fit >= 1);
             if (fit < remaining && !atPageTop && (remaining <= pageLines || fit < 1)) {
                 newPage();
                 y = PageGeometry.MARGIN_TOP_MM * PT_PER_MM;
                 continue;
             }
-            int count = Math.min(remaining, fit);
+            int count = Math.max(1, Math.min(remaining, fit));
             rowPart(cells, row.size(), columns, done, count);
             y += count * lineHeight() + 2 * padY();
             done += count;
@@ -232,9 +236,9 @@ final class PdfDocument {
         }
     }
 
-    /** How many text lines of a row starting at {@code top} fit above the bottom limit (at least 1 on a fresh page). */
+    /** How many text lines of a row starting at {@code top} fit above the bottom limit (0 or less when none). */
     private int linesFitting(double top) {
-        return Math.max(1, (int) Math.floor((bottomLimitPt() - top - 2 * padY()) / lineHeight()));
+        return (int) Math.floor((bottomLimitPt() - top - 2 * padY()) / lineHeight());
     }
 
     private void rowPart(List<List<String>> cells, int cellCount, int columns, int firstLine, int lines)
