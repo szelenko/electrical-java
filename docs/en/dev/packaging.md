@@ -6,19 +6,42 @@ Self-contained distribution: a trimmed JRE (`jlink`) bundled with the applicatio
 ./gradlew :app:jlink         # trimmed runtime image (bundled JRE) -> app/build/image
 ./gradlew :app:jpackageImage # app image with launcher -> app/build/jpackage
 ./gradlew :app:jpackage      # native installer for the host OS -> app/build/jpackage
-./gradlew :app:dist          # .deb + AppImage + Windows setup -> app/build/dist
+./gradlew :app:dist          # .deb + AppImage + Windows setup + SHA256SUMS.txt -> app/build/dist
 ```
 
-The application name and vendor are "Electrical"; installer icons are in `app/src/packaging/icons`. The launcher runs with `-XX:MaxRAMPercentage=50` (the undo history of a big panel is large) and `--enable-native-access=javafx.graphics`. PDFBox needs `sun.misc.Unsafe`, so the image includes `jdk.unsupported` (`mergedModule` in the `jlink` block; `:app:run` adds it with `--add-modules`).
+The application name and vendor are "Electrical"; installer icons are in `app/src/packaging/icons`. There are two SVG sources: `electrical.svg` (full icon, 48 px and larger) and `electrical-small.svg` (simplified glyph, 16–32 px). The PNGs, the multi-size `electrical.ico` (16, 32, 48, 64, 128, 256 px) and the window icons (class-path resources in `app/src/main/resources/app/electrical/app/icons`) are generated with ImageMagick; `docs/assets/favicon.svg` is a copy of the small glyph. Regenerate:
+
+```bash
+cd app/src/packaging/icons
+cp electrical-small.svg ../../../../docs/assets/favicon.svg
+convert -background none -density 384 electrical.svg -resize 512x512 -strip PNG32:electrical-512.png
+convert -background none -density 384 electrical.svg -resize 256x256 -strip PNG32:electrical-256.png
+T=$(mktemp -d)
+for s in 16 32; do convert -background none -density 384 electrical-small.svg -resize ${s}x${s} -strip PNG32:$T/$s.png; done
+for s in 48 64 128 256; do convert -background none -density 384 electrical.svg -resize ${s}x${s} -strip PNG32:$T/$s.png; done
+convert $T/16.png $T/32.png $T/48.png $T/64.png $T/128.png $T/256.png electrical.ico
+rm -r "$T"
+# window icons (class-path resources): 32 from the small glyph, 64 and 256 from the full icon
+R=../../main/resources/app/electrical/app/icons
+convert -background none -density 384 electrical-small.svg -resize 32x32 -strip PNG32:$R/electrical-32.png
+convert -background none -density 384 electrical.svg -resize 64x64 -strip PNG32:$R/electrical-64.png
+convert -background none -density 384 electrical.svg -resize 256x256 -strip PNG32:$R/electrical-256.png
+```
+
+The reference renderer is ImageMagick 7 with the rsvg delegate (other renderers give slightly different pixels).
+
+The launcher runs with `-XX:MaxRAMPercentage=50` (the undo history of a big panel is large) and `--enable-native-access=javafx.graphics`. PDFBox needs `sun.misc.Unsafe`, so the image includes `jdk.unsupported` (`mergedModule` in the `jlink` block; `:app:run` adds it with `--add-modules`).
 
 ## Host installer type
 
 `jpackage` follows the host OS: Linux `.deb` (needs `dpkg-deb` and `fakeroot`; built and verified), Windows `.msi` (needs the WiX Toolset; configured only), macOS `.dmg` (configured only; add an `.icns` made with `iconutil` on the Mac).
 
+The `.deb` takes its installed icon (`/opt/electrical/lib/Electrical.png`) from `build/jpackage-resources`, filled by `:app:installerResources`: the jpackage installer step (`--app-image`) ignores `--icon`, and only a resource named after the installer (`Electrical.png`, on Windows `Electrical.ico`) overrides the default Duke icon.
+
 ## Distribution from a Linux host (`:app:dist`)
 
 ```bash
-./gradlew :app:dist              # everything below, plus the .deb copied into app/build/dist
+./gradlew :app:dist              # everything below, plus the .deb copied into app/build/dist and SHA256SUMS.txt of the three files
 ./gradlew :app:appImage          # app/build/dist/Electrical-<version>-x86_64.AppImage
 ./gradlew :app:windowsInstaller  # app/build/dist/Electrical-Setup-<version>.exe
 ./gradlew :app:windowsRuntime    # only the cross-linked Windows runtime -> app/build/windows/runtime

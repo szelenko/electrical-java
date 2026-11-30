@@ -6,19 +6,42 @@
 ./gradlew :app:jlink         # урізаний образ середовища (вбудований JRE) -> app/build/image
 ./gradlew :app:jpackageImage # образ застосунку з лаунчером -> app/build/jpackage
 ./gradlew :app:jpackage      # нативний інсталятор для ОС хоста -> app/build/jpackage
-./gradlew :app:dist          # .deb + AppImage + Windows setup -> app/build/dist
+./gradlew :app:dist          # .deb + AppImage + Windows setup + SHA256SUMS.txt -> app/build/dist
 ```
 
-Назва програми й постачальник — «Electrical»; піктограми інсталяторів лежать у `app/src/packaging/icons`. Лаунчер запускається з `-XX:MaxRAMPercentage=50` (історія скасування великого щита велика) і `--enable-native-access=javafx.graphics`. PDFBox потребує `sun.misc.Unsafe`, тому образ містить `jdk.unsupported` (`mergedModule` у блоці `jlink`; `:app:run` додає його через `--add-modules`).
+Назва програми й постачальник — «Electrical»; піктограми інсталяторів лежать у `app/src/packaging/icons`. Є два SVG-джерела: `electrical.svg` (повна піктограма, від 48 px) і `electrical-small.svg` (спрощений гліф, 16–32 px). PNG, багаторозмірний `electrical.ico` (16, 32, 48, 64, 128, 256 px) і піктограми вікна (ресурси class path у `app/src/main/resources/app/electrical/app/icons`) генеруються за допомогою ImageMagick; `docs/assets/favicon.svg` — копія малого гліфа. Перегенерація:
+
+```bash
+cd app/src/packaging/icons
+cp electrical-small.svg ../../../../docs/assets/favicon.svg
+convert -background none -density 384 electrical.svg -resize 512x512 -strip PNG32:electrical-512.png
+convert -background none -density 384 electrical.svg -resize 256x256 -strip PNG32:electrical-256.png
+T=$(mktemp -d)
+for s in 16 32; do convert -background none -density 384 electrical-small.svg -resize ${s}x${s} -strip PNG32:$T/$s.png; done
+for s in 48 64 128 256; do convert -background none -density 384 electrical.svg -resize ${s}x${s} -strip PNG32:$T/$s.png; done
+convert $T/16.png $T/32.png $T/48.png $T/64.png $T/128.png $T/256.png electrical.ico
+rm -r "$T"
+# піктограми вікна (ресурси class path): 32 — з малого гліфа, 64 і 256 — з повної піктограми
+R=../../main/resources/app/electrical/app/icons
+convert -background none -density 384 electrical-small.svg -resize 32x32 -strip PNG32:$R/electrical-32.png
+convert -background none -density 384 electrical.svg -resize 64x64 -strip PNG32:$R/electrical-64.png
+convert -background none -density 384 electrical.svg -resize 256x256 -strip PNG32:$R/electrical-256.png
+```
+
+Еталонний рендерер — ImageMagick 7 з делегатом rsvg (інші рендерери дають трохи інші пікселі).
+
+Лаунчер запускається з `-XX:MaxRAMPercentage=50` (історія скасування великого щита велика) і `--enable-native-access=javafx.graphics`. PDFBox потребує `sun.misc.Unsafe`, тому образ містить `jdk.unsupported` (`mergedModule` у блоці `jlink`; `:app:run` додає його через `--add-modules`).
 
 ## Тип інсталятора хоста
 
 `jpackage` слідує за ОС хоста: Linux — `.deb` (потрібні `dpkg-deb` і `fakeroot`; зібрано й перевірено), Windows — `.msi` (потрібен WiX Toolset; лише налаштовано), macOS — `.dmg` (лише налаштовано; додайте `.icns`, зроблений `iconutil` на Mac).
 
+Встановлена піктограма `.deb` (`/opt/electrical/lib/Electrical.png`) береться з `build/jpackage-resources`, яку наповнює `:app:installerResources`: крок інсталятора jpackage (`--app-image`) ігнорує `--icon`, і типову піктограму Duke перевизначає лише ресурс з назвою інсталятора (`Electrical.png`, у Windows `Electrical.ico`).
+
 ## Дистрибутив із Linux-хоста (`:app:dist`)
 
 ```bash
-./gradlew :app:dist              # усе нижче, плюс .deb, скопійований у app/build/dist
+./gradlew :app:dist              # усе нижче, плюс .deb, скопійований у app/build/dist, і SHA256SUMS.txt для трьох файлів
 ./gradlew :app:appImage          # app/build/dist/Electrical-<версія>-x86_64.AppImage
 ./gradlew :app:windowsInstaller  # app/build/dist/Electrical-Setup-<версія>.exe
 ./gradlew :app:windowsRuntime    # лише крос-злінковане середовище Windows -> app/build/windows/runtime

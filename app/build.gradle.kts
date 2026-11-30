@@ -1,3 +1,4 @@
+import java.io.OutputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.DigestInputStream
@@ -226,6 +227,16 @@ tasks.named("jlink") {
     }
 }
 
+// the installer step (--app-image) ignores --icon; only a resource named after the installer overrides the default icon
+val appName = "Electrical"
+val installerResourceDir = layout.buildDirectory.dir("jpackage-resources")
+val installerResources = tasks.register<Sync>("installerResources") {
+    from(layout.projectDirectory.file("src/packaging/icons/electrical-512.png")) { rename { "$appName.png" } }
+    from(layout.projectDirectory.file("src/packaging/icons/electrical.ico")) { rename { "$appName.ico" } }
+    into(installerResourceDir)
+}
+tasks.named("jpackage") { inputs.files(installerResources) }
+
 jlink {
     options = jlinkOptions
     mergedModule {
@@ -237,8 +248,8 @@ jlink {
         jvmArgs = jvmOptions
     }
     jpackage {
-        imageName = "Electrical"
-        installerName = "Electrical"
+        imageName = appName
+        installerName = appName
         appVersion = project.version.toString()
         vendor = "Electrical"
         val icons = layout.projectDirectory.dir("src/packaging/icons")
@@ -248,14 +259,19 @@ jlink {
             operatingSystem.isLinux -> {
                 installerType = "deb"
                 imageOptions = listOf("--icon", icons.file("electrical-512.png").asFile.path)
-                installerOptions = listOf("--linux-package-name", "electrical", "--linux-shortcut",
+                // with --app-image jpackage ignores --icon and writes the default Duke into lib/Electrical.png; only a
+                // resource-dir file named like the application overrides it
+                installerOptions = listOf("--resource-dir", installerResourceDir.get().asFile.path,
+                        "--linux-package-name", "electrical", "--linux-shortcut",
                         "--linux-menu-group", "Office", "--description", "Electrical panel builder (offline)")
             }
             // configured only: needs a Windows host with the WiX Toolset
             operatingSystem.isWindows -> {
                 installerType = "msi"
                 imageOptions = listOf("--icon", icons.file("electrical.ico").asFile.path)
-                installerOptions = listOf("--win-menu", "--win-shortcut", "--win-dir-chooser", "--win-per-user-install")
+                // unverified: no Windows host here (Windows ships via the NSIS setup)
+                installerOptions = listOf("--resource-dir", installerResourceDir.get().asFile.path,
+                        "--win-menu", "--win-shortcut", "--win-dir-chooser", "--win-per-user-install")
             }
             // configured only: needs a macOS host; add --icon with an .icns made by iconutil from the PNGs there
             operatingSystem.isMacOsX -> {
@@ -584,7 +600,7 @@ val appImage = tasks.register<Exec>("appImage") {
 
 tasks.register("dist") {
     group = "distribution"
-    description = "Builds the .deb, the AppImage and the Windows setup into build/dist (each with the offline documentation)"
+    description = "Builds the .deb, the AppImage and the Windows setup (each with the offline documentation) and SHA256SUMS.txt into build/dist"
     dependsOn("jpackage", appImage, windowsInstaller, offlineDocs)
     doLast {
         copy {
@@ -594,6 +610,23 @@ tasks.register("dist") {
         // old versions and the checksum list of an earlier build do not belong next to the new files
         distDir.get().asFile.listFiles()?.filter { it.isFile && (it.name == "SHA256SUMS.txt" || !it.name.contains(appVersion)) }
                 ?.forEach { it.delete() }
+        // checksums of exactly the three distribution files, in `sha256sum` format, sorted by plain string order
+        val files = distDir.get().asFile.listFiles()?.filter { it.isFile }.orEmpty().sortedBy { it.name }
+        val expected = listOf(
+            "the .deb" to files.filter { it.name.endsWith(".deb") },
+            "the AppImage" to files.filter { it.name.endsWith(".AppImage") },
+            "Electrical-Setup-$appVersion.exe" to files.filter { it.name == "Electrical-Setup-$appVersion.exe" })
+        val problems = expected.filter { it.second.size != 1 }.map { "${it.first} (found ${it.second.size})" }
+        if (problems.isNotEmpty() || files.size != 3) {
+            throw GradleException("build/dist must hold exactly the .deb, the AppImage and Electrical-Setup-$appVersion.exe; " +
+                    "problems: ${problems.joinToString(", ").ifEmpty { "none" }}; files: ${files.map { it.name }}")
+        }
+        val sums = files.joinToString("") { file ->
+            val digest = MessageDigest.getInstance("SHA-256")
+            DigestInputStream(file.inputStream(), digest).use { it.copyTo(OutputStream.nullOutputStream()) }
+            "${sha256Hex(digest)}  ${file.name}\n"
+        }
+        distDir.get().file("SHA256SUMS.txt").asFile.writeText(sums)
     }
 }
 
