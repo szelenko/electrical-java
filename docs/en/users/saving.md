@@ -14,21 +14,23 @@ Violations are breaches of the domain rules that may not be saved: for example i
 
 ![A panel with errors](../../images/en/violations.png){ loading=lazy }
 
-## The Save button
+## Save and Save as
 
-Enabled only when there are unsaved changes. Next to it is the indicator "● Unsaved changes" / "All changes saved". Undoing all changes back to the saved state makes the panel "clean" again.
+**File → Save** (`Ctrl+S`) is enabled only when there are unsaved changes. Next to it is the indicator "● Unsaved changes" / "All changes saved". Undoing all changes back to the saved state makes the panel "clean" again.
 
 ![The header with unsaved changes](../../images/en/header-unsaved.png){ loading=lazy }
 
-There is no `Ctrl+S`: save with the button.
+**File → Save as…** (`Ctrl+Shift+S`) asks for a new name and creates a **copy** of the panel with its current content, unsaved changes included, then opens the copy. The original keeps its last saved state. The same checks as for Save apply: a panel with errors is refused (the errors are shown), short circuits only warn. Save as is disabled for a panel in the trash.
+
+Backup (**File → Backup → Export all panels…**) writes the **saved** versions of the panels; unsaved changes of the open panel are not included.
 
 ## Leaving without saving
 
-Going to the list, the trash or closing the window with unsaved changes asks "Leave" / "Stay". Switching the language does not lose changes.
+Going to the list, the trash, importing a panel, creating a new one, **Exit** or closing the window with unsaved changes asks "Leave" / "Stay". Switching the language does not lose changes.
 
 ## A panel in the trash
 
-It opens read-only: nothing can be changed and there is no Save button.
+It opens read-only: nothing can be changed and Save and Save as are disabled.
 
 ## The panel name
 

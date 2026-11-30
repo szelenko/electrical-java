@@ -2,21 +2,25 @@
 
 ## Language
 
-The **Language** drop-down in the top bar: Українська (default) and English. The whole window is rebuilt at once; unsaved work in the editor is not lost. The language also decides the language of the PDF and of the contents table.
+**Settings → Language**: Українська (default) and English. The whole window is rebuilt at once; unsaved work in the editor is not lost. The language also decides the language of the PDF and of the contents table.
 
 ## Updates
 
-The **Updates** menu in the top bar checks for a new version (automatically once a day, which you can switch off, or on demand). See [Updates](updates.md).
+**Help → Check for updates…** checks for a new version on demand; the check also runs automatically once a day, and **Settings → Check for updates automatically** switches that off. See [Updates](updates.md).
 
-## Help (documentation)
+## Help menu
 
-The **Help** button in the top bar (or `F1` on any screen) opens this documentation in your default browser, in the current language of the application. The documentation is bundled with the application as a static copy, so it **works without a network connection**; if it is missing from your installation, a message shows the expected path.
+**Help → GitHub repository** opens the project page in the browser; **Help → About** shows the version, the licence and the repository link.
+
+### Documentation
+
+**Help → Documentation** (or `F1` on any screen) opens this documentation in your default browser, in the current language of the application. The documentation is bundled with the application as a static copy, so it **works without a network connection**; if it is missing from your installation, a message shows the expected path.
 
 **On Linux** the browser (especially a snap or Flatpak one) often cannot read the installation folder or an AppImage, so on the first use of each version the documentation is copied to `~/Electrical/docs/<version>/` and opened from there. The copy is made once, older versions' folders are removed automatically, and the folder is safe to delete — it is created again on the next use of Help. On Windows and macOS the files are opened in place. The search box works offline too.
 
 ## Appearance (themes)
 
-The palette button in the top bar opens the **Appearance** menu:
+The **Settings → Appearance** submenu:
 
 ![The Appearance menu](../../images/en/appearance-menu.png){ loading=lazy }
 

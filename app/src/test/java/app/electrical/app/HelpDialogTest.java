@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import app.electrical.app.i18n.Messages;
 import app.electrical.app.testing.Fx;
+import app.electrical.app.testing.Menus;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -21,7 +22,7 @@ import org.testfx.api.FxRobot;
 import org.testfx.framework.junit5.ApplicationExtension;
 import org.testfx.framework.junit5.Start;
 
-/** The Help button and F1 with no documentation installed: the "not found" notice with the expected path. */
+/** The Help menu item and F1 with no documentation installed: the "not found" notice with the expected path. */
 @ExtendWith(ApplicationExtension.class)
 class HelpDialogTest {
 
@@ -53,10 +54,10 @@ class HelpDialogTest {
     }
 
     @Test
-    void theHelpButtonShowsTheNotFoundNoticeWithTheIndexPath(FxRobot robot) throws Exception {
-        await(() -> present(robot, "#helpButton"));
+    void theDocumentationMenuItemShowsTheNotFoundNoticeWithTheIndexPath(FxRobot robot) throws Exception {
+        await(() -> present(robot, "#menuBar"));
 
-        robot.clickOn("#helpButton");
+        Menus.fire(robot, "menuHelpDocs");
 
         await(() -> present(robot, "#helpDialog"));
         assertThat(noticeText(robot)).isEqualTo(messages.get("help.notFound", "path",
@@ -65,7 +66,7 @@ class HelpDialogTest {
 
     @Test
     void f1ShowsTheSameNoticeFromEveryScreen(FxRobot robot) throws Exception {
-        await(() -> present(robot, "#helpButton"));
+        await(() -> present(robot, "#menuBar"));
 
         robot.press(KeyCode.F1).release(KeyCode.F1);
 
@@ -75,15 +76,11 @@ class HelpDialogTest {
 
     @Test
     void theNoticeFollowsTheLanguageAndLooksForTheEnglishStartPage(FxRobot robot) throws Exception {
-        await(() -> present(robot, "#languageBox"));
-        onFx(robot, () -> {
-            @SuppressWarnings("unchecked")
-            ComboBox<java.util.Locale> box = robot.lookup("#languageBox").queryAs(ComboBox.class);
-            box.getSelectionModel().select(Messages.EN);
-        });
-        await(() -> "Help".equals(robot.lookup("#helpButton").queryLabeled().getText()));
+        await(() -> present(robot, "#menuBar"));
+        Menus.fire(robot, "language-en");
+        await(() -> "_Help".equals(Menus.bar(robot).getMenus().get(2).getText()));
 
-        robot.clickOn("#helpButton");
+        Menus.fire(robot, "menuHelpDocs");
 
         await(() -> present(robot, "#helpDialog"));
         Messages english = new Messages();
@@ -97,9 +94,9 @@ class HelpDialogTest {
         // only the English start page exists, the current language is Ukrainian
         Files.createDirectories(emptyDocs.resolve("en"));
         Files.writeString(emptyDocs.resolve("en").resolve("index.html"), "<html></html>");
-        await(() -> present(robot, "#helpButton"));
+        await(() -> present(robot, "#menuBar"));
 
-        robot.clickOn("#helpButton");
+        Menus.fire(robot, "menuHelpDocs");
 
         await(() -> present(robot, "#helpDialog"));
         assertThat(noticeText(robot)).contains(emptyDocs.toAbsolutePath().resolve("index.html").toString());

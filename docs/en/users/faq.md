@@ -40,4 +40,4 @@
     No. The panels live in the [data folder](installation.md#where-the-data-is), outside the installation; installers never touch it, and a zip copy is made in its `backups` folder before every update. See [Updates](updates.md).
 
 ??? question "Can I open a panel from the web edition?"
-    Yes. Export the panel in the web edition and use **Import panel** in the panel list here; the web edition imports files exported from here the same way (it gives the panel a new id, and its export needs a saved panel in the current layout). See [Export and import](panels.md#export-and-import).
+    Yes. Export the panel in the web edition and use **File → Import panel** here; the web edition imports files exported from here the same way (it gives the panel a new id, and its export needs a saved panel in the current layout). See [Export and import](panels.md#export-and-import).

@@ -4,7 +4,7 @@ We will build the simplest panel: one input cable, a breaker and a socket.
 
 ## 1. Create a panel
 
-On the **My panels** screen press **Create panel**, enter a name (for example "Garage") and confirm. The panel opens in the editor right away. A new panel already has one input cable: 230 V, 50 Hz, 4 mm², two wires — brown and blue.
+Choose **File → New panel…** (`Ctrl+N`), enter a name (for example "Garage") and confirm. The panel opens in the editor right away. A new panel already has one input cable: 230 V, 50 Hz, 4 mm², two wires — brown and blue.
 
 ![The panel list](../../images/en/panel-list.png){ loading=lazy }
 
@@ -36,7 +36,7 @@ Below the diagram you can see whether there are short circuits: "No short circui
 
 ## 6. Save
 
-Press **Save** (enabled while there are unsaved changes). The panel is written to a file in the data folder. If the panel has errors the save is refused and the errors are listed under the diagram. Short circuits do not prevent saving, but the program warns you.
+Choose **File → Save** (`Ctrl+S`; enabled while there are unsaved changes). The panel is written to a file in the data folder. If the panel has errors the save is refused and the errors are listed under the diagram. Short circuits do not prevent saving, but the program warns you.
 
 ## 7. Export a PDF
 

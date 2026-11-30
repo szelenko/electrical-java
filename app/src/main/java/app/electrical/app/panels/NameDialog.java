@@ -25,7 +25,7 @@ public final class NameDialog extends Dialog<Void> {
         void submit(String name, Consumer<StoredPanel> onSuccess, Consumer<Throwable> onFailure);
     }
 
-    NameDialog(Messages messages, Window owner, String title, String label, String submitLabel, String initial,
+    public NameDialog(Messages messages, Window owner, String title, String label, String submitLabel, String initial,
                Action action) {
         initOwner(owner);
         setTitle(title);

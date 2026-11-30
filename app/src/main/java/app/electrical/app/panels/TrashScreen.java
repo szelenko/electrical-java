@@ -4,10 +4,14 @@ import app.electrical.app.i18n.Messages;
 import app.electrical.core.model.StoredPanel;
 import app.electrical.core.storage.PanelStoreException;
 import javafx.beans.InvalidationListener;
+import javafx.beans.binding.Bindings;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
+import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonBar;
+import javafx.scene.control.ButtonType;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.layout.HBox;
@@ -37,7 +41,18 @@ public final class TrashScreen implements Screen {
         ScrollPane scroll = new ScrollPane(rows);
         scroll.setFitToWidth(true);
         VBox.setVgrow(scroll, Priority.ALWAYS);
-        root.getChildren().addAll(title, scroll);
+        Button emptyTrash = new Button(messages.get("panels.trash.empty.button"),
+                new FontIcon(MaterialDesignD.DELETE_SWEEP));
+        emptyTrash.setId("emptyTrashButton");
+        emptyTrash.setOnAction(e -> emptyTrash());
+        emptyTrash.disableProperty().bind(model.loadedProperty().not().or(model.busyProperty())
+                .or(Bindings.createBooleanBinding(() -> model.listingProperty().get().trashed().isEmpty(),
+                        model.listingProperty())));
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+        HBox header = new HBox(12, title, spacer, emptyTrash);
+        header.setAlignment(Pos.CENTER_LEFT);
+        root.getChildren().addAll(header, scroll);
 
         model.listingProperty().addListener(refresh);
         model.trashPageProperty().addListener(refresh);
@@ -86,6 +101,24 @@ public final class TrashScreen implements Screen {
         }
         rows.getChildren().add(new Pager(messages, model.trashPageProperty().get(), model.trashPages(),
                 model::showTrashPage));
+    }
+
+    /** Asks (Cancel is the default button) and deletes every panel in the trash permanently. */
+    private void emptyTrash() {
+        int count = model.listingProperty().get().trashed().size();
+        ButtonType delete = new ButtonType(messages.get("panels.trash.empty.confirmAction"), ButtonBar.ButtonData.OTHER);
+        ButtonType cancel = new ButtonType(messages.get("common.cancel"), ButtonBar.ButtonData.CANCEL_CLOSE);
+        Alert alert = new Alert(Alert.AlertType.CONFIRMATION, messages.get("panels.trash.empty.confirm", "n", count),
+                delete, cancel);
+        alert.initOwner(root.getScene().getWindow());
+        alert.setHeaderText(null);
+        alert.setTitle(messages.get("app.title"));
+        alert.getDialogPane().setId("emptyTrashDialog");
+        ((Button) alert.getDialogPane().lookupButton(delete)).setDefaultButton(false);
+        ((Button) alert.getDialogPane().lookupButton(cancel)).setDefaultButton(true);
+        if (alert.showAndWait().filter(delete::equals).isPresent()) {
+            model.emptyTrash();
+        }
     }
 
     private Node row(StoredPanel panel) {

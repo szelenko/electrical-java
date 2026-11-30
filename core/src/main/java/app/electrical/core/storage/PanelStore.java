@@ -194,6 +194,20 @@ public final class PanelStore implements AutoCloseable {
         return stored;
     }
 
+    /**
+     * Creates a panel with the given content (a "save as" copy): a new id, fresh timestamps. A content with
+     * violations is refused ({@link Kind#INVALID}), like a save; short circuits are saved and returned as a warning.
+     */
+    public synchronized SaveResult createFrom(String rawName, PanelContent content) throws PanelStoreException {
+        String name = checkedName(rawName);
+        requireNameFree(name, null);
+        StoredPanel stored = new StoredPanel(new Panel(UUID.randomUUID().toString(), name, content),
+                PanelMetadata.created(clock.instant()));
+        refuseViolations(stored.panel());
+        write(stored);
+        return new SaveResult(stored, ShortCircuitChecker.check(content));
+    }
+
     /** Renames a panel; a panel in the trash may be renamed without the uniqueness check. */
     public synchronized StoredPanel rename(String id, String rawName) throws PanelStoreException {
         String name = checkedName(rawName);
@@ -261,6 +275,33 @@ public final class PanelStore implements AutoCloseable {
             throw PanelStoreException.io(Operation.DELETE, PanelStoreException.detail(file, e), e);
         }
         syncDirectory();
+    }
+
+    /**
+     * Deletes the files of all readable panels in the trash, one by one. Every panel is tried: after a failure the
+     * others are still deleted, then the first failure is thrown (the later ones are added as suppressed). Files that
+     * cannot be read are listed as broken, not as trashed, so they are neither deleted nor counted. Returns the
+     * number of panels deleted.
+     */
+    public synchronized int emptyTrash() throws PanelStoreException {
+        int deleted = 0;
+        PanelStoreException first = null;
+        for (StoredPanel panel : list().trashed()) {
+            try {
+                deletePermanently(panel.id());
+                deleted++;
+            } catch (PanelStoreException e) {
+                if (first == null) {
+                    first = e;
+                } else {
+                    first.addSuppressed(e);
+                }
+            }
+        }
+        if (first != null) {
+            throw first;
+        }
+        return deleted;
     }
 
     // ---- file exchange ----

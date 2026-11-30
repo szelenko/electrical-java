@@ -498,6 +498,127 @@ class PanelStoreTest {
         assertThat(PanelCodec.read(json)).isEqualTo(a);
     }
 
+    // ---- create from content ("save as") ----
+
+    @Test
+    void createFromWritesANewPanelWithANewIdAndTheGivenContent() throws Exception {
+        StoredPanel a = create("A");
+        PanelContent edited = withRailWidth(a.panel().content(), 24);
+
+        SaveResult result = store.createFrom("  Копія ", edited);
+
+        StoredPanel copy = result.panel();
+        assertThat(copy.id()).isNotEqualTo(a.id());
+        assertThat(copy.name()).isEqualTo("Копія");
+        assertThat(copy.panel().content()).isEqualTo(edited);
+        assertThat(result.shortCircuits()).isEmpty();
+        assertThat(store.directory().resolve(copy.id() + ".json")).isRegularFile();
+        assertThat(store.load(copy.id())).isEqualTo(copy);
+        assertThat(store.load(a.id()).panel().content().railWidthModules()).as("the original is untouched")
+                .isEqualTo(a.panel().content().railWidthModules());
+    }
+
+    @Test
+    void createFromRefusesANameThatIsTakenIgnoringCaseAndWhitespace() throws Exception {
+        StoredPanel a = create("Щит");
+
+        PanelStoreException e = failure(() -> store.createFrom(" щИТ ", a.panel().content()));
+
+        assertThat(e.kind()).isEqualTo(Kind.NAME_CONFLICT);
+        assertThat(store.list().active()).hasSize(1);
+    }
+
+    @Test
+    void createFromRefusesABlankName() throws Exception {
+        StoredPanel a = create("A");
+
+        PanelStoreException e = failure(() -> store.createFrom("  ", a.panel().content()));
+
+        assertThat(e.kind()).isEqualTo(Kind.INVALID);
+        assertThat(e.violations()).extracting(v -> v.code()).containsExactly("name.blank");
+    }
+
+    @Test
+    void createFromRefusesContentWithViolationsAndWritesNothing() throws Exception {
+        StoredPanel a = create("A");
+        PanelContent invalid = withRailWidth(a.panel().content(), 61);
+
+        PanelStoreException e = failure(() -> store.createFrom("B", invalid));
+
+        assertThat(e.kind()).isEqualTo(Kind.INVALID);
+        assertThat(e.violations()).isNotEmpty();
+        assertThat(store.list().active()).extracting(StoredPanel::name).containsExactly("A");
+    }
+
+    @Test
+    void createFromWithAShortCircuitSavesAndReportsIt() throws Exception {
+        StoredPanel a = create("A");
+        String w1 = a.panel().content().inputCables().get(0).wires().get(0).id();
+        String w2 = a.panel().content().inputCables().get(0).wires().get(1).id();
+        Wire wire = new Wire("00000000-0000-4000-8000-0000000000aa", WireColour.RED, CrossSection.MM2_4,
+                new Endpoint.CableWireRef(w1), new Endpoint.CableWireRef(w2), List.of());
+
+        SaveResult result = store.createFrom("Копія", withWires(a.panel().content(), List.of(wire)));
+
+        assertThat(result.shortCircuits()).hasSize(1);
+        assertThat(store.load(result.panel().id()).panel().content().wires()).hasSize(1);
+    }
+
+    // ---- empty trash ----
+
+    @Test
+    void emptyTrashDeletesEveryTrashedPanelAndKeepsTheActiveOnes() throws Exception {
+        StoredPanel keep = create("Keep");
+        StoredPanel a = create("A");
+        StoredPanel b = create("B");
+        store.moveToTrash(a.id());
+        store.moveToTrash(b.id());
+
+        int deleted = store.emptyTrash();
+
+        assertThat(deleted).isEqualTo(2);
+        assertThat(store.list().trashed()).isEmpty();
+        assertThat(store.directory().resolve(a.id() + ".json")).doesNotExist();
+        assertThat(store.directory().resolve(b.id() + ".json")).doesNotExist();
+        assertThat(store.list().active()).extracting(StoredPanel::id).containsExactly(keep.id());
+    }
+
+    @Test
+    void emptyTrashOfAnEmptyTrashDeletesNothing() throws Exception {
+        create("A");
+
+        assertThat(store.emptyTrash()).isZero();
+        assertThat(store.list().active()).hasSize(1);
+    }
+
+    @Test
+    void emptyTrashTriesEveryPanelThrowsTheFirstFailureAndAddsTheOthersAsSuppressed() throws Exception {
+        StoredPanel a = create("A");
+        StoredPanel b = create("B");
+        StoredPanel c = create("C");
+        for (StoredPanel p : List.of(a, b, c)) {
+            store.moveToTrash(p.id());
+        }
+        Path data = store.directory();
+        // a directory that cannot be modified: every delete fails
+        java.io.File folder = data.toFile();
+        assertThat(folder.setWritable(false)).isTrue();
+        try {
+            org.junit.jupiter.api.Assumptions.assumeFalse(Files.isWritable(data), "running with root rights");
+
+            PanelStoreException e = failure(() -> store.emptyTrash());
+
+            assertThat(e.kind()).isEqualTo(Kind.IO);
+            assertThat(e.getSuppressed()).as("all three were tried: the first is thrown, two are suppressed")
+                    .hasSize(2).allSatisfy(s -> assertThat(((PanelStoreException) s).kind()).isEqualTo(Kind.IO));
+        } finally {
+            folder.setWritable(true);
+        }
+        assertThat(store.list().trashed()).hasSize(3);
+        // once the problem is gone the next attempt succeeds
+        assertThat(store.emptyTrash()).isEqualTo(3);
+    }
+
     // ---- helpers ----
 
     private static PanelContent withRailWidth(PanelContent c, int width) {

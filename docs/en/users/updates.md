@@ -9,9 +9,9 @@ One HTTPS request to the public GitHub Releases of the project (`https://api.git
 ## When it checks
 
 - **Automatically at startup**, silently, at most **once per 24 hours** after the last **successful** check. If you are offline or the check fails, nothing is shown and the next start tries again.
-- **By hand**: the **Updates → Check for updates** menu in the top bar (next to **Help**). Here the result is always shown: "You have the latest version", a new version, or a message that the check failed (for example that GitHub's request limit has been reached and you should try later). The menu item is disabled while a check or an update is in progress. The proxy of the system is used when there is one.
+- **By hand**: **Help → Check for updates…**. Here the result is always shown: "You have the latest version", a new version, or a message that the check failed (for example that GitHub's request limit has been reached and you should try later). The menu item is disabled while a check or an update is in progress. The proxy of the system is used when there is one.
 
-To switch the automatic check off, clear **Updates → Check for updates automatically**. The choice and the time of the last check are kept in `settings.properties` (`updates.autoCheck`, `updates.lastCheck`, `app.lastRunVersion`) in the [data folder](installation.md#where-the-data-is).
+To switch the automatic check off, clear **Settings → Check for updates automatically**. The choice and the time of the last check are kept in `settings.properties` (`updates.autoCheck`, `updates.lastCheck`, `app.lastRunVersion`) in the [data folder](installation.md#where-the-data-is).
 
 ## A new version
 

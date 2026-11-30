@@ -649,6 +649,42 @@ public final class EditorModel {
      * @param onFailed called after a refusal or a failure (may be null)
      */
     void save(PanelsModel panels, Consumer<StoredPanel> onSaved, Runnable onFailed) {
+        validated(content -> panels.saveContent(panelId, content, (SaveResult result) -> {
+            saving.set(false);
+            session.markSaved(content);
+            stored = result.panel();
+            syncFlags();
+            int n = result.shortCircuits().size();
+            say(n > 0 ? messages.get("panels.view.savedWithShortCircuits", "n", n) : messages.get("panels.view.saved"),
+                    n > 0);
+            if (onSaved != null) {
+                onSaved.accept(result.panel());
+            }
+        }, failure -> failed(failure, onFailed)), onFailed);
+    }
+
+    /**
+     * "Save as": checks the current content like a save (refused with the violations shown), then lets
+     * {@code onValid} create the copy; the content is the editor's current one, unsaved edits included. The saving
+     * flag is released before {@code onValid} runs. An edit made while the check ran is not dropped: the content is
+     * checked again, so {@code onValid} always gets exactly the content the editor holds.
+     */
+    void saveAs(Consumer<PanelContent> onValid) {
+        validated(content -> {
+            saving.set(false);
+            if (content != session.content()) {
+                saveAs(onValid);
+                return;
+            }
+            onValid.accept(content);
+        }, null);
+    }
+
+    /**
+     * Validates the current content (off the FX thread unless its analysis is cached) and calls {@code onValid} on the
+     * FX thread with the saving flag set (the caller clears it); a refusal selects the first offending item.
+     */
+    private void validated(Consumer<PanelContent> onValid, Runnable onFailed) {
         if (session.readOnly() || saving.get()) {
             return;
         }
@@ -656,23 +692,16 @@ public final class EditorModel {
         saving.set(true);
         Analysis known = analysisCache.get(content);
         if (known != null) {
-            saveChecked(panels, content, known, onSaved, onFailed);
+            checked(content, known, onValid, onFailed);
             return;
         }
         background.run(() -> Analysis.of(content), found -> {
             remember(found);
-            saveChecked(panels, content, found, onSaved, onFailed);
-        }, failure -> {
-            saving.set(false);
-            say(StoreErrors.describe(messages, failure), true);
-            if (onFailed != null) {
-                onFailed.run();
-            }
-        });
+            checked(content, found, onValid, onFailed);
+        }, failure -> failed(failure, onFailed));
     }
 
-    private void saveChecked(PanelsModel panels, PanelContent content, Analysis found, Consumer<StoredPanel> onSaved,
-                             Runnable onFailed) {
+    private void checked(PanelContent content, Analysis found, Consumer<PanelContent> onValid, Runnable onFailed) {
         if (!found.violations().isEmpty()) {
             saving.set(false);
             if (content == session.content()) {
@@ -686,24 +715,15 @@ public final class EditorModel {
             }
             return;
         }
-        panels.saveContent(panelId, content, (SaveResult result) -> {
-            saving.set(false);
-            session.markSaved(content);
-            stored = result.panel();
-            syncFlags();
-            int n = result.shortCircuits().size();
-            say(n > 0 ? messages.get("panels.view.savedWithShortCircuits", "n", n) : messages.get("panels.view.saved"),
-                    n > 0);
-            if (onSaved != null) {
-                onSaved.accept(result.panel());
-            }
-        }, failure -> {
-            saving.set(false);
-            say(StoreErrors.describe(messages, failure), true);
-            if (onFailed != null) {
-                onFailed.run();
-            }
-        });
+        onValid.accept(content);
+    }
+
+    private void failed(Throwable failure, Runnable onFailed) {
+        saving.set(false);
+        say(StoreErrors.describe(messages, failure), true);
+        if (onFailed != null) {
+            onFailed.run();
+        }
     }
 
     /** Makes the wires of a short-circuit group stand out and selects the first one. */

@@ -4,6 +4,7 @@ import app.electrical.app.Background;
 import app.electrical.app.export.ExportDialog;
 import app.electrical.app.i18n.Messages;
 import app.electrical.app.panels.Confirm;
+import app.electrical.app.panels.NameDialog;
 import app.electrical.app.panels.NameForm;
 import app.electrical.app.panels.PanelsModel;
 import app.electrical.app.panels.Screen;
@@ -24,10 +25,13 @@ import app.electrical.core.validation.Violation;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Consumer;
 import javafx.beans.InvalidationListener;
 import javafx.beans.Observable;
 import javafx.beans.binding.ObjectBinding;
 import javafx.beans.property.BooleanProperty;
+import javafx.beans.property.ReadOnlyBooleanProperty;
+import javafx.beans.property.SimpleBooleanProperty;
 import javafx.beans.property.IntegerProperty;
 import javafx.beans.property.ObjectProperty;
 import javafx.event.EventHandler;
@@ -93,6 +97,9 @@ public final class EditorScreen implements Screen {
     private final PanelsModel panels;
     private final Background background;
     private final Runnable back;
+    private final Consumer<String> openCopy;
+    private final BooleanProperty canSave = new SimpleBooleanProperty(false);
+    private final BooleanProperty canSaveAs = new SimpleBooleanProperty(false);
     private final ObjectBinding<SchematicPalette> palette;
     private final IntegerProperty phases;
     private final BooleanProperty translucent;
@@ -109,11 +116,10 @@ public final class EditorScreen implements Screen {
     private Window attachedWindow;
     private Stage attachedStage;
     private boolean disposed;
-    /** The panel went to the trash from here: its session is dropped and leaving needs no confirmation. */
-    private boolean trashed;
+    /** The session is dropped (the panel went to the trash, or a "Save as" copy took over): leaving asks nothing. */
+    private boolean sessionDropped;
 
     // controls updated from the model
-    private Button saveButton;
     private Button trashButton;
     private Label dirtyLabel;
     private Button undoButton;
@@ -137,12 +143,13 @@ public final class EditorScreen implements Screen {
      * @param translucent the persisted translucent mode of the editor (null: not persisted)
      */
     public EditorScreen(Messages messages, PanelsModel panels, Background background, String panelId, Runnable back,
-                        ObjectBinding<SchematicPalette> palette, IntegerProperty phases,
+                        Consumer<String> openCopy, ObjectBinding<SchematicPalette> palette, IntegerProperty phases,
                         BooleanProperty translucent, ObjectProperty<WindowSize> addElementSize) {
         this.messages = messages;
         this.panels = panels;
         this.background = background;
         this.back = back;
+        this.openCopy = openCopy;
         this.palette = palette;
         this.phases = phases;
         this.translucent = translucent;
@@ -228,6 +235,10 @@ public final class EditorScreen implements Screen {
         model.analysisProperty().addListener(o -> rebuildLower());
         updateControls();
         rebuildLower();
+        PanelsModel.Notice notice = panels.takeNotice(loaded.stored().id());
+        if (notice != null) {
+            model.say(notice.text(), notice.error());
+        }
         attach(root.getScene());
     }
 
@@ -262,10 +273,6 @@ public final class EditorScreen implements Screen {
         });
         showName.run();
 
-        saveButton = new Button(messages.get("common.save"), new FontIcon(MaterialDesignF.FLOPPY));
-        saveButton.setId("saveButton");
-        saveButton.getStyleClass().add("accent");
-        saveButton.setOnAction(e -> model.save(panels, null, null));
         dirtyLabel = new Label();
         dirtyLabel.setId("dirtyLabel");
         Button export = new Button(messages.get("editor.export.button"), new FontIcon(MaterialDesignF.FILE_PDF_BOX));
@@ -281,11 +288,72 @@ public final class EditorScreen implements Screen {
         }
         row.getChildren().add(spacer);
         if (!model.readOnly()) {
-            row.getChildren().addAll(dirtyLabel, saveButton);
+            row.getChildren().add(dirtyLabel);
         }
         row.getChildren().addAll(export, status);
         row.setAlignment(Pos.CENTER_LEFT);
         return row;
+    }
+
+    /** Whether "Save" does anything now: unsaved changes, not saving, not read-only. */
+    public ReadOnlyBooleanProperty canSaveProperty() {
+        return canSave;
+    }
+
+    /** Whether "Save as" is available: an editable panel that is not being saved. */
+    public ReadOnlyBooleanProperty canSaveAsProperty() {
+        return canSaveAs;
+    }
+
+    /** Saves the panel (the File menu's Save). */
+    public void save() {
+        commitPendingEdit();
+        if (canSave.get()) {
+            model.save(panels, null, null);
+        }
+    }
+
+    /**
+     * Saves the current content, unsaved edits included, as a new panel under a name the user chooses, and opens the
+     * copy; the original keeps its last saved state. Refused with the violations like a save.
+     */
+    public void saveAs() {
+        commitPendingEdit();
+        if (!canSaveAs.get()) {
+            return;
+        }
+        model.saveAs(content -> new NameDialog(messages, root.getScene().getWindow(),
+                messages.get("editor.saveAs.title"), messages.get("panels.home.nameLabel"),
+                messages.get("editor.saveAs.submit"), messages.get("panels.duplicateName", "name", model.stored().name()),
+                (name, ok, fail) -> panels.createFrom(name, content, result -> {
+                    ok.accept(result.panel());
+                    sessionDropped = true;
+                    int n = result.shortCircuits().size();
+                    panels.leaveNotice(result.panel().id(), new PanelsModel.Notice(n > 0
+                            ? messages.get("panels.view.savedWithShortCircuits", "n", n)
+                            : messages.get("panels.view.saved"), n > 0));
+                    openCopy.accept(result.panel().id());
+                }, fail)).showAndWait());
+    }
+
+    /**
+     * Commits the text field that has the focus (a draft is committed on Enter or focus loss only): the menu items
+     * and their accelerators do not move the focus, so without this a typed value would be left out of a save.
+     */
+    public void commitPendingEdit() {
+        Scene scene = root.getScene();
+        if (scene == null || model == null) {
+            return;
+        }
+        Node focus = scene.getFocusOwner();
+        for (Node n = focus; n != null; n = n.getParent()) {
+            if (n == root) {
+                if (focus instanceof TextInputControl) {
+                    root.requestFocus();
+                }
+                return;
+            }
+        }
     }
 
     private void moveToTrash() {
@@ -299,7 +367,7 @@ public final class EditorScreen implements Screen {
         trashButton.setDisable(true);
         panels.moveToTrash(model.panelId(), () -> {
             // the editing session of a trashed panel is dropped; leaving asks nothing
-            trashed = true;
+            sessionDropped = true;
             back.run();
         }, failure -> {
             trashButton.setDisable(false);
@@ -480,8 +548,8 @@ public final class EditorScreen implements Screen {
     private void updateControls() {
         boolean readOnly = model.readOnly();
         boolean drawing = model.drawingProperty().get() != null;
-        saveButton.setDisable(!model.dirtyProperty().get() || model.savingProperty().get() || readOnly);
-        saveButton.setText(messages.get(model.savingProperty().get() ? "panels.view.saving" : "common.save"));
+        canSave.set(model.dirtyProperty().get() && !model.savingProperty().get() && !readOnly);
+        canSaveAs.set(!model.savingProperty().get() && !readOnly);
         dirtyLabel.setText(messages.get(model.dirtyProperty().get() ? "panels.view.dirty" : "panels.view.clean"));
         dirtyLabel.getStyleClass().remove("warning-text");
         if (model.dirtyProperty().get()) {
@@ -659,6 +727,11 @@ public final class EditorScreen implements Screen {
             }
             return;
         }
+        if ((e.isControlDown() || e.isMetaDown()) && e.getCode() == KeyCode.S) {
+            // the accelerators of Save / Save as run after this filter and need the typed value committed
+            commitPendingEdit();
+            return;
+        }
         if (inFormControl(attachedScene)) {
             return;
         }
@@ -709,7 +782,8 @@ public final class EditorScreen implements Screen {
 
     @Override
     public boolean confirmLeave() {
-        if (trashed || model == null || model.readOnly() || !model.dirtyProperty().get()) {
+        commitPendingEdit();
+        if (sessionDropped || model == null || model.readOnly() || !model.dirtyProperty().get()) {
             return true;
         }
         ButtonType leave = new ButtonType(messages.get("editor.leave"), ButtonBar.ButtonData.OK_DONE);
@@ -743,7 +817,7 @@ public final class EditorScreen implements Screen {
             if (translucent != null) {
                 model.translucentProperty().unbindBidirectional(translucent);
             }
-            if (model.dirtyProperty().get() && !model.readOnly() && !trashed) {
+            if (model.dirtyProperty().get() && !model.readOnly() && !sessionDropped) {
                 panels.keep(model.panelId(), model.session());
             }
         }

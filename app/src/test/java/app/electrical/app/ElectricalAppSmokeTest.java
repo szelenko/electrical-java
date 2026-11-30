@@ -2,6 +2,7 @@ package app.electrical.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import app.electrical.app.testing.Menus;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -10,10 +11,8 @@ import java.util.concurrent.TimeoutException;
 import java.util.function.BooleanSupplier;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
-import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
-import javafx.scene.control.ToggleButton;
 import javafx.stage.Stage;
 import javafx.stage.Window;
 import org.junit.jupiter.api.Test;
@@ -56,8 +55,8 @@ class ElectricalAppSmokeTest {
     }
 
     private void createPanel(FxRobot robot, String name) throws TimeoutException {
-        await(() -> !robot.lookup("#createButton").queryButton().isDisabled());
-        robot.clickOn("#createButton");
+        await(() -> present(robot, "#menuBar") && !Menus.disabled(robot, "menuFileNew"));
+        Menus.fire(robot, "menuFileNew");
         await(() -> present(robot, "#nameField"));
         robot.interact(() -> robot.lookup("#nameField").queryAs(TextField.class).setText(name));
         robot.clickOn("#nameSubmit");
@@ -81,7 +80,7 @@ class ElectricalAppSmokeTest {
     void anEmptyStorageShowsTheEmptyMessage(FxRobot robot) throws Exception {
         await(() -> present(robot, "#emptyMessage"));
 
-        assertThat(text(robot, "#emptyMessage")).isEqualTo("У вас ще немає щитів. Створіть перший.");
+        assertThat(text(robot, "#emptyMessage")).isEqualTo("Щитів ще немає. Створіть перший: Файл → Новий щит (Ctrl+N, на macOS Cmd+N).");
     }
 
     @Test
@@ -122,13 +121,13 @@ class ElectricalAppSmokeTest {
         clickDialogButton(robot, "Видалити");
         await(() -> present(robot, "#emptyMessage"));
 
-        robot.clickOn("#navTrash");
+        Menus.fire(robot, "menuFileTrash");
         await(() -> present(robot, "#restoreButton"));
         robot.clickOn("#restoreButton");
         await(() -> present(robot, "#emptyMessage"));
         assertThat(text(robot, "#emptyMessage")).isEqualTo("Кошик порожній.");
 
-        robot.clickOn("#navPanels");
+        Menus.fire(robot, "menuFilePanels");
         await(() -> present(robot, "#trashButton"));
         assertThat(robot.lookup(".panel-name").queryAllAs(Node.class)).hasSize(1);
     }
@@ -142,7 +141,7 @@ class ElectricalAppSmokeTest {
         robot.clickOn("#trashButton");
         await(() -> present(robot, "#confirmDialog"));
         clickDialogButton(robot, "Видалити");
-        robot.clickOn("#navTrash");
+        Menus.fire(robot, "menuFileTrash");
         await(() -> present(robot, "#deleteForeverButton"));
 
         robot.clickOn("#deleteForeverButton");
@@ -156,14 +155,10 @@ class ElectricalAppSmokeTest {
     void switchingTheLanguageRebuildsTheTexts(FxRobot robot) throws Exception {
         await(() -> present(robot, "#emptyMessage"));
 
-        robot.interact(() -> {
-            @SuppressWarnings("unchecked")
-            ComboBox<java.util.Locale> box = robot.lookup("#languageBox").queryAs(ComboBox.class);
-            box.getSelectionModel().select(app.electrical.app.i18n.Messages.EN);
-        });
+        Menus.fire(robot, "language-en");
 
-        await(() -> "My panels".equals(robot.lookup("#navPanels").queryAs(ToggleButton.class).getText()));
+        await(() -> "_File".equals(Menus.bar(robot).getMenus().get(0).getText()));
         await(() -> present(robot, "#emptyMessage"));
-        assertThat(text(robot, "#emptyMessage")).isEqualTo("You have no panels yet. Create the first one.");
+        assertThat(text(robot, "#emptyMessage")).isEqualTo("You have no panels yet. Create the first one: File → New panel (Ctrl+N, Cmd+N on macOS).");
     }
 }

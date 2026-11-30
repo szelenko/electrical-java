@@ -46,6 +46,11 @@ final class Documentation {
         this.background = background;
     }
 
+    /** Opens a web address in the system browser. */
+    void openLink(String url) {
+        host.showDocument(url);
+    }
+
     /** The documentation folder: the system property if set, otherwise the one of the runtime (it may not exist). */
     static Path directory() {
         String configured = System.getProperty(DIRECTORY_PROPERTY);

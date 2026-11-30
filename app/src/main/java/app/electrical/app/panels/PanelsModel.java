@@ -121,6 +121,27 @@ public final class PanelsModel {
         }
     }
 
+    /** A status text for the editor of one panel, shown when it opens (e.g. after "Save as"). */
+    public record Notice(String text, boolean error) {
+    }
+
+    private String noticeId = "";
+    private Notice notice;
+
+    /** Leaves {@code notice} for the editor that opens {@code id} next. */
+    public void leaveNotice(String id, Notice notice) {
+        noticeId = id;
+        this.notice = notice;
+    }
+
+    /** The notice left for this panel (removed), or null when there is none. */
+    public Notice takeNotice(String id) {
+        Notice found = noticeId.equals(id) ? notice : null;
+        noticeId = "";
+        notice = null;
+        return found;
+    }
+
     public void clearError() {
         error.set(null);
     }
@@ -170,6 +191,12 @@ public final class PanelsModel {
         mutate(() -> store.duplicate(id, name), onSuccess, onFailure);
     }
 
+    /** Creates a new panel with the given content (editor "Save as"); the lists are reloaded afterwards. */
+    public void createFrom(String name, PanelContent content, Consumer<SaveResult> onSuccess,
+                           Consumer<Throwable> onFailure) {
+        mutate(() -> store.createFrom(name, content), onSuccess, onFailure);
+    }
+
     /** Saves the edited content of a panel off the FX thread (the editor shows the outcome itself). */
     public void saveContent(String id, PanelContent content,
                             Consumer<SaveResult> onSuccess,
@@ -187,9 +214,12 @@ public final class PanelsModel {
         });
     }
 
-    /** Imports a panel file as a new panel; {@code conflictSuffix} is appended to a name that is taken. */
-    public void importPanel(Path source, String conflictSuffix) {
-        screenMutation(() -> store.importPanel(source, conflictSuffix));
+    /**
+     * Imports a panel file as a new panel; {@code conflictSuffix} is appended to a name that is taken and
+     * {@code onImported} gets the new panel.
+     */
+    public void importPanel(Path source, String conflictSuffix, Consumer<StoredPanel> onImported) {
+        screenMutation(() -> store.importPanel(source, conflictSuffix), onImported);
     }
 
     /** Imports several panel files and zip bundles; the callback gets one item per panel (or failed archive). */
@@ -229,6 +259,13 @@ public final class PanelsModel {
             store.deletePermanently(id);
             return id;
         }, this::discardKept);
+    }
+
+    /** Deletes every panel in the trash for good; their unsaved sessions are dropped. */
+    public void emptyTrash() {
+        List<String> ids = listing.get().trashed().stream().map(StoredPanel::id).toList();
+        // a trashed panel has no kept session (it is dropped when the panel goes to the trash); defensive
+        screenMutation(store::emptyTrash, done -> ids.forEach(this::discardKept));
     }
 
     private <T> void screenMutation(Callable<T> operation) {

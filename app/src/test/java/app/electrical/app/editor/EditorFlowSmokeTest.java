@@ -9,6 +9,7 @@ import app.electrical.app.ElectricalApp;
 import app.electrical.app.export.PdfExporter;
 import app.electrical.app.i18n.Messages;
 import app.electrical.app.testing.Fx;
+import app.electrical.app.testing.Menus;
 import app.electrical.core.format.PanelCodec;
 import app.electrical.core.geometry.Pt;
 import app.electrical.core.geometry.Terminals;
@@ -29,6 +30,7 @@ import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
+import javafx.scene.input.KeyCode;
 import javafx.scene.input.MouseButton;
 import javafx.stage.Stage;
 import org.apache.pdfbox.Loader;
@@ -111,8 +113,8 @@ class EditorFlowSmokeTest {
     }
 
     private void createPanel(FxRobot robot, String name) throws Exception {
-        await(() -> present(robot, "#createButton") && !robot.lookup("#createButton").queryButton().isDisabled());
-        robot.clickOn("#createButton");
+        await(() -> present(robot, "#menuBar") && !Menus.disabled(robot, "menuFileNew"));
+        Menus.fire(robot, "menuFileNew");
         await(() -> present(robot, "#nameField"));
         onFx(robot, () -> robot.lookup("#nameField").queryAs(TextField.class).setText(name));
         robot.clickOn("#nameSubmit");
@@ -120,13 +122,13 @@ class EditorFlowSmokeTest {
     }
 
     private void save(FxRobot robot, int expectedWires) throws Exception {
-        await(() -> !robot.lookup("#saveButton").queryAs(Button.class).isDisabled());
-        robot.clickOn("#saveButton");
+        await(() -> !Menus.disabled(robot, "menuFileSave"));
+        robot.press(KeyCode.CONTROL).press(KeyCode.S).release(KeyCode.S).release(KeyCode.CONTROL);
         await(() -> {
             StoredPanel saved = savedPanel();
             return saved != null && saved.panel().content().wires().size() == expectedWires;
         });
-        await(() -> robot.lookup("#saveButton").queryAs(Button.class).isDisabled());
+        await(() -> Menus.disabled(robot, "menuFileSave"));
     }
 
     @Test
@@ -201,12 +203,12 @@ class EditorFlowSmokeTest {
     void anEditedButUnsavedPanelEnablesSaveAndLeavesNothingOnDisk(FxRobot robot) throws Exception {
         createPanel(robot, "Нове");
         // creating writes the panel; the editor starts clean
-        assertThat(robot.lookup("#saveButton").queryAs(Button.class).isDisabled()).isTrue();
+        assertThat(Menus.disabled(robot, "menuFileSave")).isTrue();
 
         robot.clickOn("#addRailButton");
         await(() -> view(robot).committed().content().rails().size() == 1);
 
-        assertThat(robot.lookup("#saveButton").queryAs(Button.class).isDisabled()).isFalse();
+        assertThat(Menus.disabled(robot, "menuFileSave")).isFalse();
         assertThat(savedPanel().panel().content().rails()).as("the file still has the saved state").isEmpty();
     }
 }

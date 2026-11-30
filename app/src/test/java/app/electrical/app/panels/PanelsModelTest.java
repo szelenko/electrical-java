@@ -439,7 +439,7 @@ class PanelsModelTest {
         Path file = exportOf(robot, a, "out.json");
         assertThat(PanelCodec.read(Files.readString(file)).panel()).isEqualTo(a.panel());
 
-        onFx(robot, () -> model.importPanel(file, "(імпорт)"));
+        onFx(robot, () -> model.importPanel(file, "(імпорт)", imported -> { }));
 
         settled(() -> model.activeOnPage().size() == 2);
         var names = model.activeOnPage().stream().map(StoredPanel::name).toList();
@@ -453,9 +453,9 @@ class PanelsModelTest {
         StoredPanel a = store.create("P");
         Path file = exportOf(robot, a, "out.json");
 
-        onFx(robot, () -> model.importPanel(file, "imp"));
+        onFx(robot, () -> model.importPanel(file, "imp", imported -> { }));
         settled(() -> model.activeOnPage().size() == 2);
-        onFx(robot, () -> model.importPanel(file, "imp"));
+        onFx(robot, () -> model.importPanel(file, "imp", imported -> { }));
         settled(() -> model.activeOnPage().size() == 3);
 
         assertThat(model.activeOnPage()).extracting(StoredPanel::name)
@@ -497,7 +497,7 @@ class PanelsModelTest {
     }
 
     private void importFails(FxRobot robot, Path file, PanelStoreException.Kind kind) throws Exception {
-        onFx(robot, () -> model.importPanel(file, "imp"));
+        onFx(robot, () -> model.importPanel(file, "imp", imported -> { }));
         await(() -> model.errorProperty().get() != null);
         assertThat(((PanelStoreException) model.errorProperty().get()).kind()).isEqualTo(kind);
     }

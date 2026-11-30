@@ -24,7 +24,10 @@ import org.testfx.api.FxRobot;
 import org.testfx.framework.junit5.ApplicationExtension;
 import org.testfx.framework.junit5.Start;
 
-/** The version line at the bottom of the main window: present with a version, no node at all without one. */
+/**
+ * The version is shown in the About dialog (no version line at the bottom of the window any more): version and commit
+ * when known, the "unknown" text when the build resource is absent.
+ */
 @ExtendWith(ApplicationExtension.class)
 class MainViewVersionTest {
 
@@ -34,21 +37,15 @@ class MainViewVersionTest {
     }
 
     @Test
-    void withAKnownVersionTheLineShowsVersionAndCommit(FxRobot robot) {
+    void withAKnownVersionTheAboutDialogShowsVersionAndCommit(FxRobot robot) {
         Messages messages = new Messages();
-        AtomicReference<MainView> view = new AtomicReference<>();
-        Background background = new Background();
+        AtomicReference<AboutDialog> dialog = new AtomicReference<>();
 
-        onFx(robot, () -> view.set(new MainView(messages, new Background(), new Appearance(new SimpleObjectProperty<>(
-                ThemeChoice.DEFAULT)), new SimpleIntegerProperty(1), new SimpleBooleanProperty(false),
-                new SimpleObjectProperty<>(WindowSize.UNSET), new Documentation(null, new Background()),
-                new app.electrical.app.update.UpdateFlow(messages, null, background, new SimpleBooleanProperty(false),
-                        new javafx.beans.property.SimpleLongProperty(0), ""), new SimpleBooleanProperty(false))));
+        onFx(robot, () -> dialog.set(new AboutDialog(messages, null, new Documentation(null, new Background()))));
 
         AppVersion version = AppVersion.load();
-        Label line = (Label) view.get().lookup("#versionLine");
+        Label line = (Label) dialog.get().getDialogPane().lookup("#aboutVersion");
         assertThat(line).isNotNull();
-        assertThat(view.get().getBottom()).isSameAs(line);
         String expected = version.commit().isEmpty()
                 ? messages.get("footer.version", "version", version.version())
                 : messages.get("footer.versionCommit", "version", version.version(), "commit", version.commit());
@@ -56,26 +53,55 @@ class MainViewVersionTest {
     }
 
     @Test
-    void withoutAVersionResourceTheMainViewHasNoVersionNode(FxRobot robot) throws Exception {
+    void withoutAVersionResourceTheAboutDialogSaysTheVersionIsUnknown(FxRobot robot) throws Exception {
         ClassLoader loader = new AppVersionTest.WithoutVersionResource();
-        Object[] view = new Object[1];
+        Object[] dialog = new Object[1];
         Exception[] failure = new Exception[1];
 
         onFx(robot, () -> {
             try {
-                view[0] = mainView(loader);
+                dialog[0] = aboutDialog(loader);
             } catch (Exception e) {
                 failure[0] = e;
             }
         });
 
         assertThat(failure[0]).isNull();
+        javafx.scene.control.Dialog<?> about = (javafx.scene.control.Dialog<?>) dialog[0];
+        assertThat(about.getClass().getClassLoader()).isSameAs(loader);
+        Label line = (Label) about.getDialogPane().lookup("#aboutVersion");
+        assertThat(line.getText()).isEqualTo(new Messages().get("about.versionUnknown"));
+        assertThat(about.getDialogPane().lookup("#aboutName")).isNotNull();
+    }
+
+    @Test
+    void theMainWindowHasAMenuBarAtTheTopAndNoVersionLineOrNavigation(FxRobot robot) throws Exception {
+        ClassLoader loader = MainViewVersionTest.class.getClassLoader();
+        Object[] view = new Object[1];
+
+        onFx(robot, () -> {
+            try {
+                view[0] = mainView(loader);
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        });
+
         BorderPane pane = (BorderPane) view[0];
-        assertThat(pane.getClass().getClassLoader()).isSameAs(loader);
         assertThat(pane.getBottom()).isNull();
         assertThat(pane.lookup("#versionLine")).isNull();
-        // the rest of the window is still built
-        assertThat(pane.lookup("#navigation")).isNotNull();
+        assertThat(pane.lookup("#navigation")).isNull();
+        assertThat(pane.getTop()).isInstanceOf(javafx.scene.control.MenuBar.class);
+        assertThat(pane.getTop().getId()).isEqualTo("menuBar");
+    }
+
+    private static Object aboutDialog(ClassLoader loader) throws Exception {
+        Object messages = loader.loadClass("app.electrical.app.i18n.Messages").getDeclaredConstructor().newInstance();
+        Class<?> type = loader.loadClass("app.electrical.app.AboutDialog");
+        Constructor<?> constructor = type.getDeclaredConstructor(loader.loadClass("app.electrical.app.i18n.Messages"),
+                javafx.stage.Window.class, loader.loadClass("app.electrical.app.Documentation"));
+        constructor.setAccessible(true);
+        return constructor.newInstance(messages, null, null);
     }
 
     private static Object mainView(ClassLoader loader) throws Exception {

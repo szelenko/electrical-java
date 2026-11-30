@@ -51,7 +51,7 @@ docker run --rm -v "$PWD":/work -w /work python:3.13-slim sh -c \
 
 An offline copy of the site (`mkdocs-offline.yml`, works from `file://`, no network) is built by `./gradlew :app:offlineDocs`
 into `app/build/offline-docs` (Docker; not part of `check`). It is bundled as `docs/` into the runtime image of every
-distribution (`java.home/docs`) and opened in the system browser by the **Help** button (F1) of the application (on Linux from a copy in `~/Electrical/docs/<version>/`).
+distribution (`java.home/docs`) and opened in the system browser by **Help → Documentation** (F1) of the application (on Linux from a copy in `~/Electrical/docs/<version>/`).
 
 ## Application notes
 

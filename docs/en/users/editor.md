@@ -2,7 +2,7 @@
 
 ![The editor with numbered zones](../../images/en/editor-callouts.png){ loading=lazy }
 
-1. **Panel header.** "Back to the panel list", the panel name, **Rename** (the name becomes an input field right in the header), **Delete** (to the trash), the indicator "All changes saved" / "● Unsaved changes", **Save** and **Export PDF**.
+1. **Panel header.** "Back to the panel list", the panel name, **Rename** (the name becomes an input field right in the header), **Delete** (to the trash), the indicator "All changes saved" / "● Unsaved changes" and **Export PDF**. Saving is in the **File** menu (**Save**, `Ctrl+S`; **Save as…**, `Ctrl+Shift+S`).
 2. **Toolbar.** Undo, redo, delete selected; colour and cross-section of a new wire; **Rail**, **Input cable**, **Output cable**, **+** (add element), translucent mode, fullscreen mode.
 3. **Canvas.** The panel diagram: a click selects, a drag moves, the mouse wheel zooms, dragging empty space pans.
 4. **Properties panel.** The form of the selected item; when nothing is selected, the panel properties.
@@ -41,4 +41,4 @@ The forms of the other items are described on the pages: [rail](rails.md), [devi
 
 ## Unsaved work
 
-Changes live in memory until you press **Save**. Leaving the panel or closing the window with unsaved changes asks "Leave" or "Stay". Switching the language keeps the editor and its unsaved changes.
+Changes live in memory until you choose **File → Save**. Leaving the panel or closing the window with unsaved changes asks "Leave" or "Stay". Switching the language keeps the editor and its unsaved changes.

@@ -8,6 +8,7 @@ import app.electrical.app.settings.ThemeChoice;
 import app.electrical.app.settings.ThemeMode;
 import app.electrical.app.settings.ThemePalette;
 import app.electrical.app.settings.WindowSize;
+import app.electrical.app.testing.Menus;
 import app.electrical.core.editor.ItemRef;
 import app.electrical.core.editor.RailCommands;
 import app.electrical.core.format.PanelCodec;
@@ -45,8 +46,7 @@ import java.util.function.BooleanSupplier;
 import javafx.scene.Node;
 import javafx.scene.control.DialogPane;
 import javafx.scene.control.Hyperlink;
-import javafx.scene.control.MenuButton;
-import javafx.scene.control.MenuItem;
+import javafx.scene.control.Menu;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextField;
 import javafx.stage.Stage;
@@ -252,7 +252,7 @@ abstract class ScreenshotsBase {
     // ---- the run ----
 
     void generate(FxRobot robot) throws Exception {
-        await(() -> present(robot, "#createButton") && !robot.lookup("#createButton").queryButton().isDisabled());
+        await(() -> present(robot, "#menuBar") && !Menus.disabled(robot, "menuFileNew"));
         pause(600);
         listShots(robot);
         openDemo(robot);
@@ -270,7 +270,8 @@ abstract class ScreenshotsBase {
 
     private void listShots(FxRobot robot) throws Exception {
         save(window(), "panel-list");
-        robot.clickOn("#createButton");
+        fileMenuShot(robot);
+        Menus.fire(robot, "menuFileNew");
         Window create = dialog(robot);
         fx(robot, () -> ((TextField) robot.lookup("#nameField").query())
                 .setText(t("Гараж 2", "Garage 2")));
@@ -278,12 +279,12 @@ abstract class ScreenshotsBase {
         save(Shots.snapshot(create.getScene().getRoot(), 1), "create-dialog");
         closeDialog(robot, create);
 
-        robot.clickOn("#navTrash");
-        await(() -> present(robot, "#deleteForeverButton"));
+        Menus.fire(robot, "menuFileTrash");
+        await(() -> present(robot, "#deleteForeverButton") && present(robot, "#emptyTrashButton"));
         pause(400);
         save(window(), "trash");
-        robot.clickOn("#navPanels");
-        await(() -> present(robot, "#createButton"));
+        Menus.fire(robot, "menuFilePanels");
+        await(() -> present(robot, "#panelListScreen") && present(robot, "#trashButton"));
         pause(400);
     }
 
@@ -502,25 +503,54 @@ abstract class ScreenshotsBase {
         save(Shots.snapshot(export.getScene().getRoot(), 1), "export-dialog");
         closeDialog(robot, export);
 
-        // the appearance menu with its pop-up
-        MenuButton menu = (MenuButton) find(robot, "#appearanceMenu");
-        fx(robot, menu::show);
+        // the appearance submenu of Settings with its pop-ups
+        Menu settings = (Menu) Menus.item(robot, "menuSettings");
+        Menu appearance = (Menu) Menus.item(robot, "menuSettingsAppearance");
+        fx(robot, settings::show);
+        pause(400);
+        // the submenu opens when its entry is hovered
+        String entry = appearance.getText().replace("_", "");
+        Node item = robot.lookup(".menu-item").queryAllAs(Node.class).stream()
+                .filter(n -> n.lookupAll(".label").stream().anyMatch(l -> l instanceof javafx.scene.control.Labeled lab
+                        && entry.equals(String.valueOf(lab.getText()).replace("_", ""))))
+                .findFirst().orElseThrow();
+        robot.moveTo(item);
+        pause(1500);
+        save(menuCrop(robot, new Shots.Area(0, 0, 640, 380)), "appearance-menu");
+        fx(robot, appearance::hide);
+        fx(robot, settings::hide);
+        pause(300);
+    }
+
+    /** The open File menu on the panel list (a docs screenshot of the menu). */
+    private void fileMenuShot(FxRobot robot) throws Exception {
+        Menu file = (Menu) Menus.item(robot, "menuFile");
+        fx(robot, file::show);
         pause(500);
+        save(menuCrop(robot, new Shots.Area(0, 0, 520, 330)), "file-menu");
+        fx(robot, file::hide);
+        pause(300);
+    }
+
+    /** The main window with every open pop-up window drawn on it, cropped to {@code area}. */
+    private BufferedImage menuCrop(FxRobot robot, Shots.Area area) {
         BufferedImage base = window();
         BufferedImage composed = new BufferedImage(base.getWidth(), base.getHeight(), BufferedImage.TYPE_INT_RGB);
         Graphics2D g = composed.createGraphics();
         g.drawImage(base, 0, 0, null);
         for (Window w : robot.listWindows()) {
             if (w.isShowing() && w != stage && w.getScene() != null) {
-                BufferedImage part = Shots.snapshot(w.getScene().getRoot(), 1);
-                g.drawImage(part, (int) (w.getX() - stage.getX()), (int) (w.getY() - stage.getY()), null);
+                // the sub-menu pop-ups have a transparent fill of their own: draw them on white with a thin border
+                BufferedImage part = Shots.snapshot(w.getScene().getRoot(), 1, javafx.scene.paint.Color.WHITE);
+                int x = (int) (w.getX() - stage.getX());
+                int y = (int) (w.getY() - stage.getY());
+                g.drawImage(part, x, y, null);
+                g.setColor(new java.awt.Color(0xC4CAD3));
+                g.drawRect(x, y, part.getWidth() - 1, part.getHeight() - 1);
             }
         }
         g.dispose();
-        Shots.Area menuArea = Shots.Area.of(menu);
-        save(Shots.crop(composed, 1, new Shots.Area(menuArea.x() - 230, 0, 330, 270)), "appearance-menu");
-        fx(robot, menu::hide);
-        pause(300);
+        return Shots.crop(composed, 1, area);
     }
 
     private void lowerShots(FxRobot robot) throws Exception {
@@ -562,7 +592,7 @@ abstract class ScreenshotsBase {
     private void violationShot(FxRobot robot) throws Exception {
         // a stored panel that fails validation (two devices overlap): it opens with the violations highlighted
         robot.clickOn("#backButton");
-        await(() -> present(robot, "#createButton"));
+        await(() -> present(robot, "#panelListScreen"));
         PanelContent good = demo.content();
         List<Rail> rails = new ArrayList<>(good.rails());
         Rail rail2 = rails.get(1);
@@ -580,9 +610,9 @@ abstract class ScreenshotsBase {
                 PanelMetadata.created(Instant.parse("2026-11-27T10:00:00Z")));
         Path file = dataDir.resolve(id + ".json");
         Files.writeString(file, PanelCodec.write(stored), StandardCharsets.UTF_8);
-        robot.clickOn("#navTrash");
+        Menus.fire(robot, "menuFileTrash");
         await(() -> present(robot, "#deleteForeverButton"));
-        robot.clickOn("#navPanels");
+        Menus.fire(robot, "menuFilePanels");
         await(() -> robot.lookup(".panel-name").queryAllAs(Hyperlink.class).stream()
                 .anyMatch(h -> name.equals(h.getText())));
         pause(300);
@@ -599,17 +629,15 @@ abstract class ScreenshotsBase {
     }
 
     private void darkShots(FxRobot robot) throws Exception {
-        await(() -> present(robot, "#appearanceMenu"));
-        MenuButton menu = (MenuButton) find(robot, "#appearanceMenu");
-        fx(robot, () -> menu.getItems().stream().filter(i -> "mode-dark".equals(i.getId())).findFirst()
-                .ifPresent(MenuItem::fire));
+        await(() -> present(robot, "#menuBar"));
+        fx(robot, () -> Menus.item(robot, "mode-dark").fire());
         pause(600);
         openDemoAgain(robot);
         fx(robot, () -> model().select(new ItemRef(ItemRef.Kind.ELEMENT, demo.ids.relay())));
         pause(500);
         save(window(), "editor-dark");
         robot.clickOn("#backButton");
-        await(() -> present(robot, "#createButton"));
+        await(() -> present(robot, "#panelListScreen"));
         pause(500);
         save(window(), "panel-list-dark");
     }

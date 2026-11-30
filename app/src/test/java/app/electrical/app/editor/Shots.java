@@ -64,27 +64,20 @@ final class Shots {
     }
 
     /**
-     * A snapshot of the node (and what it contains) at the given zoom, taken on the FX thread. The version line of the
-     * main window is hidden meanwhile: it changes with every commit and would change every image with it.
+     * A snapshot of the node (and what it contains) at the given zoom, taken on the FX thread.
      */
     static BufferedImage snapshot(Node node, double zoom) {
+        return snapshot(node, zoom, TRANSPARENT);
+    }
+
+    /** Like {@link #snapshot(Node, double)} on an opaque background (for pop-up windows whose own fill is transparent). */
+    static BufferedImage snapshot(Node node, double zoom, javafx.scene.paint.Color fill) {
         try {
             Callable<BufferedImage> task = () -> {
                 SnapshotParameters params = new SnapshotParameters();
-                params.setFill(TRANSPARENT);
+                params.setFill(fill);
                 params.setTransform(Transform.scale(zoom, zoom));
-                Node versionLine = node.lookup("#versionLine");
-                if (versionLine != null) {
-                    versionLine.setVisible(false);
-                }
-                WritableImage image;
-                try {
-                    image = node.snapshot(params, null);
-                } finally {
-                    if (versionLine != null) {
-                        versionLine.setVisible(true);
-                    }
-                }
+                WritableImage image = node.snapshot(params, null);
                 int w = (int) image.getWidth();
                 int h = (int) image.getHeight();
                 int[] pixels = new int[w * h];
