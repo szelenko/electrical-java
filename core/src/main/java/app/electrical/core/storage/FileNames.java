@@ -37,10 +37,15 @@ public final class FileNames {
 
     private static String stripTrailingDotsAndSpaces(String name) {
         int end = name.length();
-        while (end > 0 && (name.charAt(end - 1) == '.' || Character.isWhitespace(name.charAt(end - 1)))) {
+        while (end > 0 && (name.charAt(end - 1) == '.' || isSpace(name.charAt(end - 1)))) {
             end--;
         }
         return name.substring(0, end);
+    }
+
+    /** Unicode White_Space plus category Z (covers U+00A0, U+2007, U+202F, which {@code isWhitespace} excludes). */
+    private static boolean isSpace(char c) {
+        return Character.isWhitespace(c) || Character.isSpaceChar(c);
     }
 
     private static String cutBytes(String text, int maxBytes) {
@@ -56,5 +61,34 @@ public final class FileNames {
             end += Character.charCount(cp);
         }
         return text.substring(0, end);
+    }
+
+    /**
+     * The stem of a bundle entry name (without {@code .json}), the shared "Bundle entry names" rule: every Unicode
+     * control character and each of {@code \ / : * ? " < > | %} becomes {@code _}, leading dots become {@code _},
+     * trailing dots and whitespace are cut, at most 200 UTF-8 bytes on a code-point boundary (then cut again), an
+     * empty result is {@code panel}, a Windows reserved base name gets a {@code _} prefix.
+     */
+    static String bundleEntryStem(String text) {
+        StringBuilder replaced = new StringBuilder(text.length());
+        boolean leading = true;
+        for (int i = 0; i < text.length(); ) {
+            int cp = text.codePointAt(i);
+            i += Character.charCount(cp);
+            if (leading && cp == '.') {
+                replaced.append('_');
+                continue;
+            }
+            leading = false;
+            boolean unsafe = Character.getType(cp) == Character.CONTROL || "\\/:*?\"<>|%".indexOf(cp) >= 0;
+            replaced.appendCodePoint(unsafe ? '_' : cp);
+        }
+        String name = stripTrailingDotsAndSpaces(cutBytes(stripTrailingDotsAndSpaces(replaced.toString()), MAX_BYTES));
+        if (name.isEmpty()) {
+            return FALLBACK;
+        }
+        int dot = name.indexOf('.');
+        String stem = dot < 0 ? name : name.substring(0, dot);
+        return WINDOWS_RESERVED.contains(stem.strip().toUpperCase(Locale.ROOT)) ? "_" + name : name;
     }
 }

@@ -25,7 +25,7 @@ class SettingsFileTest {
     @Test
     void everySettingSurvivesASaveAndLoadRoundTrip() throws IOException {
         AppSettings settings = new AppSettings(new ThemeChoice(ThemeMode.DARK, ThemePalette.VIOLET), Messages.EN, 3,
-                true, new WindowSize(900, 640));
+                true, new WindowSize(900, 640), true, 0, "");
 
         new SettingsFile(dir).save(settings);
 
@@ -34,7 +34,7 @@ class SettingsFileTest {
 
     @Test
     void theAddElementSizeIsWrittenAsWidthAndHeightKeys() throws IOException {
-        new SettingsFile(dir).save(new AppSettings(ThemeChoice.DEFAULT, Messages.UK, 1, false, new WindowSize(812, 577)));
+        new SettingsFile(dir).save(new AppSettings(ThemeChoice.DEFAULT, Messages.UK, 1, false, new WindowSize(812, 577), true, 0, ""));
 
         String text = Files.readString(dir.resolve(SettingsFile.NAME));
         assertThat(text).contains("addElement.width=812").contains("addElement.height=577");
@@ -52,7 +52,7 @@ class SettingsFileTest {
     @Test
     void themeAndLanguageArePersistedByTheirNames() throws IOException {
         new SettingsFile(dir).save(new AppSettings(new ThemeChoice(ThemeMode.LIGHT, ThemePalette.ORANGE), Messages.EN,
-                1, false, WindowSize.UNSET));
+                1, false, WindowSize.UNSET, true, 0, ""));
 
         String text = Files.readString(dir.resolve(SettingsFile.NAME));
         assertThat(text).contains("theme.mode=LIGHT").contains("theme.palette=ORANGE").contains("language=en");
@@ -82,7 +82,7 @@ class SettingsFileTest {
     void aSavedSettingsFileReplacesTheEarlierOneAndLeavesNoTempFiles() throws IOException {
         SettingsFile file = new SettingsFile(dir);
         file.save(AppSettings.DEFAULT);
-        AppSettings second = new AppSettings(ThemeChoice.DEFAULT, Messages.EN, 3, true, new WindowSize(500, 400));
+        AppSettings second = new AppSettings(ThemeChoice.DEFAULT, Messages.EN, 3, true, new WindowSize(500, 400), true, 0, "");
 
         file.save(second);
 
@@ -123,7 +123,7 @@ class SettingsFileTest {
     void anUnknownDataDirectoryMeansDefaultsAndSavingDoesNothing() throws IOException {
         SettingsFile file = new SettingsFile(null);
 
-        file.save(new AppSettings(ThemeChoice.DEFAULT, Messages.EN, 3, true, new WindowSize(1, 1)));
+        file.save(new AppSettings(ThemeChoice.DEFAULT, Messages.EN, 3, true, new WindowSize(1, 1), true, 0, ""));
 
         assertThat(file.load()).isEqualTo(AppSettings.DEFAULT);
     }
@@ -201,5 +201,63 @@ class SettingsFileTest {
         write("editor.translucent=yes\n");
 
         assertThat(new SettingsFile(dir).load().translucent()).isFalse();
+    }
+
+    @Test
+    void theUpdateSettingsSurviveASaveAndLoadRoundTrip() throws IOException {
+        AppSettings settings = new AppSettings(ThemeChoice.DEFAULT, Messages.EN, 1, false, WindowSize.UNSET, false,
+                1_764_000_000L, "1.2.3");
+
+        new SettingsFile(dir).save(settings);
+
+        assertThat(new SettingsFile(dir).load()).isEqualTo(settings);
+        String text = Files.readString(dir.resolve(SettingsFile.NAME));
+        assertThat(text).contains("updates.autoCheck=false").contains("updates.lastCheck=1764000000")
+                .contains("app.lastRunVersion=1.2.3");
+    }
+
+    @Test
+    void aFileWithoutTheUpdateKeysMeansAutoCheckOnNeverCheckedAndNoRecordedVersion() throws IOException {
+        Files.writeString(dir.resolve(SettingsFile.NAME), "language=en\n");
+
+        AppSettings loaded = new SettingsFile(dir).load();
+
+        assertThat(loaded.autoUpdateCheck()).isTrue();
+        assertThat(loaded.lastUpdateCheck()).isZero();
+        assertThat(loaded.lastRunVersion()).isEmpty();
+    }
+
+    @Test
+    void theDefaultSettingsCheckForUpdates() {
+        assertThat(AppSettings.DEFAULT.autoUpdateCheck()).isTrue();
+        assertThat(AppSettings.DEFAULT.lastUpdateCheck()).isZero();
+        assertThat(AppSettings.DEFAULT.lastRunVersion()).isEmpty();
+    }
+
+    @Test
+    void anUnreadableLastCheckFallsBackToNever() throws IOException {
+        Files.writeString(dir.resolve(SettingsFile.NAME), "updates.lastCheck=yesterday\nupdates.autoCheck=maybe\n");
+
+        AppSettings loaded = new SettingsFile(dir).load();
+
+        assertThat(loaded.lastUpdateCheck()).isZero();
+        assertThat(loaded.autoUpdateCheck()).isTrue();
+    }
+
+    @Test
+    void onlyTheWordFalseSwitchesTheAutoCheckOff() throws IOException {
+        Files.writeString(dir.resolve(SettingsFile.NAME), "updates.autoCheck=false\n");
+
+        assertThat(new SettingsFile(dir).load().autoUpdateCheck()).isFalse();
+    }
+
+    @Test
+    void aNegativeLastCheckIsClampedAndTheRecordedVersionIsStripped() {
+        AppSettings settings = new AppSettings(ThemeChoice.DEFAULT, Messages.UK, 1, false, WindowSize.UNSET, true, -5, "  1.0.0 ");
+
+        assertThat(settings.lastUpdateCheck()).isZero();
+        assertThat(settings.lastRunVersion()).isEqualTo("1.0.0");
+        assertThat(new AppSettings(ThemeChoice.DEFAULT, Messages.UK, 1, false, WindowSize.UNSET, true, 0, null).lastRunVersion())
+                .isEmpty();
     }
 }

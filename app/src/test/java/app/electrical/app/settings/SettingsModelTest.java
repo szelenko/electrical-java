@@ -40,7 +40,7 @@ class SettingsModelTest {
     @Test
     void itStartsWithTheStoredValues(FxRobot robot) throws IOException {
         new SettingsFile(dir).save(new AppSettings(new ThemeChoice(ThemeMode.DARK, ThemePalette.GREEN), Messages.EN, 3,
-                true, new WindowSize(640, 480)));
+                true, new WindowSize(640, 480), true, 0, ""));
 
         SettingsModel model = model();
 
@@ -149,5 +149,42 @@ class SettingsModelTest {
         onFx(robot, () -> model.themeProperty().set(new ThemeChoice(ThemeMode.DARK, ThemePalette.BLUE)));
 
         assertThat(model.themeProperty().get().mode()).isEqualTo(ThemeMode.DARK);
+    }
+
+    @Test
+    void itStartsWithTheStoredUpdateSettings(FxRobot robot) throws IOException {
+        new SettingsFile(dir).save(new AppSettings(ThemeChoice.DEFAULT, Messages.UK, 1, false, WindowSize.UNSET, false, 42,
+                "0.9.0"));
+
+        SettingsModel model = model();
+
+        assertThat(model.autoUpdateCheckProperty().get()).isFalse();
+        assertThat(model.lastUpdateCheckProperty().get()).isEqualTo(42);
+        assertThat(model.lastRunVersionProperty().get()).isEqualTo("0.9.0");
+    }
+
+    @Test
+    void withoutAFileTheUpdateDefaultsApply(FxRobot robot) {
+        SettingsModel model = model();
+
+        assertThat(model.autoUpdateCheckProperty().get()).isTrue();
+        assertThat(model.lastUpdateCheckProperty().get()).isZero();
+        assertThat(model.lastRunVersionProperty().get()).isEmpty();
+    }
+
+    @Test
+    void theUpdateSettingsAreSavedWhenTheyChange(FxRobot robot) throws Exception {
+        SettingsModel model = model();
+
+        onFx(robot, () -> {
+            model.autoUpdateCheckProperty().set(false);
+            model.lastUpdateCheckProperty().set(1_764_000_000L);
+            model.lastRunVersionProperty().set("1.2.3");
+        });
+
+        await(() -> {
+            AppSettings s = saved();
+            return !s.autoUpdateCheck() && s.lastUpdateCheck() == 1_764_000_000L && s.lastRunVersion().equals("1.2.3");
+        });
     }
 }

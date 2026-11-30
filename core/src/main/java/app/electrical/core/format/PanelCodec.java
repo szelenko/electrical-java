@@ -34,8 +34,12 @@ import java.nio.charset.StandardCharsets;
  * {@link PanelFormatException.Kind#NEWER_VERSION}; nothing is ever loaded on a best-effort basis. Older
  * versions will go through a single migration hook when version 2 exists.
  *
+ * <p><b>Format version 1 is frozen.</b> It is the exchange format with the web edition: the web edition exports and
+ * imports exactly this envelope (it writes no {@code trashedAt}; its timestamps are UTC with whole seconds and a
+ * {@code Z}). The file is never changed in place any more.
+ *
  * <p><b>Versioning rule: every change of the format (a field added, removed, renamed or re-scaled, a changed
- * meaning) bumps {@link #FORMAT_VERSION}</b>, because the reader rejects unknown properties and a file of the
+ * meaning) bumps {@link #FORMAT_VERSION}</b> (also a change the web edition has to follow), because the reader rejects unknown properties and a file of the
  * old version must never be misread by the new one (or the other way round).
  *
  * <p><b>Writing</b> encodes UTF-8 and never replaces characters silently: a string with an unpaired surrogate

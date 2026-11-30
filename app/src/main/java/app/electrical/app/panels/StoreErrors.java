@@ -1,6 +1,8 @@
 package app.electrical.app.panels;
 
 import app.electrical.app.i18n.Messages;
+import app.electrical.core.storage.BundleException;
+import app.electrical.core.storage.PanelBundle;
 import app.electrical.core.storage.PanelStoreException;
 import app.electrical.core.storage.UnreadableReason;
 import java.util.stream.Collectors;
@@ -8,12 +10,28 @@ import java.util.stream.Collectors;
 /** User-facing texts of storage failures. */
 public final class StoreErrors {
 
+    private static final long MIB = 1024 * 1024;
+
     private StoreErrors() {
     }
 
     public static String describe(Messages messages, Throwable error) {
         if (error instanceof IllegalStateException) {
             return messages.get("errors.dataDirectory");
+        }
+        if (error instanceof BundleException b) {
+            return switch (b.reason()) {
+                case ARCHIVE_TOO_LARGE -> messages.get("errors.bundle.archiveTooLarge",
+                        "max", String.valueOf(PanelBundle.MAX_ARCHIVE_BYTES / MIB));
+                case TOO_MANY_ENTRIES -> messages.get("errors.bundle.tooManyEntries",
+                        "max", String.valueOf(PanelBundle.MAX_JSON_ENTRIES));
+                case ENTRY_TOO_LARGE -> messages.get("errors.bundle.entryTooLarge",
+                        "max", String.valueOf(PanelBundle.MAX_ENTRY_BYTES / MIB));
+                case TOTAL_TOO_LARGE -> messages.get("errors.bundle.totalTooLarge",
+                        "max", String.valueOf(PanelBundle.MAX_TOTAL_BYTES / MIB));
+                case INVALID_ARCHIVE -> messages.get("errors.bundle.invalid");
+                case EMPTY_ARCHIVE -> messages.get("errors.bundle.empty");
+            };
         }
         if (!(error instanceof PanelStoreException e)) {
             return messages.get("errors.api.default");

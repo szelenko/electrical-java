@@ -84,3 +84,5 @@ NSIS (`app/src/packaging/windows/electrical.nsi`): встановлення дл
 ## Ліцензії сторонніх бібліотек
 
 `app/src/packaging/legal/third-party/` містить ліцензії та файли NOTICE усього вбудованого (PDFBox, FontBox, Commons Logging, Jackson — Apache-2.0; JavaFX — GPLv2 з Classpath Exception; AtlantaFX — MIT; Ikonli — Apache-2.0; шрифти Noto — SIL OFL); `THIRD-PARTY.txt` перелічує їх із версіями. Задача `jlink` і крос-збірки рантаймів (Windows, Linux) копіюють теку в образ як `legal/` і додають туди `LICENSE.txt` (ліцензія Electrical). **Оновлюйте її, коли додаєте чи оновлюєте залежність.**
+
+Образ середовища містить також `java.net.http` (перевірка оновлень, HTTPS); `crossModules` у `app/build.gradle.kts` перелічує його для крос-злінкованих середовищ, тож перевірка оновлень працює в кожному дистрибутиві.

@@ -13,7 +13,7 @@ jacoco {
 subprojects {
     group = "app.electrical"
     // jpackage on macOS rejects a 0.x major version
-    version = "1.2.1"
+    version = "1.3.0"
 
     repositories {
         mavenCentral()

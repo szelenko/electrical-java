@@ -7,9 +7,12 @@ import app.electrical.core.storage.FileNames;
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDate;
+import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
 import javafx.beans.InvalidationListener;
+import javafx.beans.binding.Bindings;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
@@ -33,6 +36,7 @@ import org.kordamp.ikonli.materialdesign2.MaterialDesignP;
 public final class PanelListScreen implements Screen {
 
     private static final String JSON_EXTENSION = ".json";
+    private static final String ZIP_EXTENSION = ".zip";
 
     private final Messages messages;
     private final PanelsModel model;
@@ -66,7 +70,13 @@ public final class PanelListScreen implements Screen {
         importButton.setId("importButton");
         importButton.setOnAction(e -> importPanel());
         importButton.disableProperty().bind(model.loadedProperty().not().or(model.busyProperty()));
-        HBox actions = new HBox(8, create, importButton);
+        Button exportAll = new Button(messages.get("panels.exportAll"), new FontIcon(MaterialDesignE.EXPORT));
+        exportAll.setId("exportAllButton");
+        exportAll.setOnAction(e -> exportAll());
+        exportAll.disableProperty().bind(model.loadedProperty().not().or(model.busyProperty())
+                .or(Bindings.createBooleanBinding(() -> model.listingProperty().get().active().isEmpty(),
+                        model.listingProperty())));
+        HBox actions = new HBox(8, create, importButton, exportAll);
 
         ScrollPane scroll = new ScrollPane(rows);
         scroll.setFitToWidth(true);
@@ -187,10 +197,55 @@ public final class PanelListScreen implements Screen {
     }
 
     private void importPanel() {
-        File file = chooser(messages.get("panels.import")).showOpenDialog(root.getScene().getWindow());
-        if (file != null) {
-            model.importPanel(file.toPath(), messages.get("panels.importSuffix"));
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle(messages.get("panels.import"));
+        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(messages.get("panels.importFilter"),
+                "*.json", "*.zip"));
+        List<File> files = chooser.showOpenMultipleDialog(root.getScene().getWindow());
+        if (files == null || files.isEmpty()) {
+            return;
         }
+        String suffix = messages.get("panels.importSuffix");
+        if (files.size() == 1 && !hasExtension(files.get(0).toPath(), ZIP_EXTENSION)) {
+            model.importPanel(files.get(0).toPath(), suffix);
+            return;
+        }
+        model.importAll(files.stream().map(File::toPath).toList(), suffix,
+                items -> new ImportSummaryDialog(messages, root.getScene().getWindow(), items).show());
+    }
+
+    private void exportAll() {
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle(messages.get("panels.exportAll.chooseFile"));
+        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(messages.get("panels.zipFilter"), "*.zip"));
+        chooser.setInitialFileName("electrical-panels-" + LocalDate.now() + ZIP_EXTENSION);
+        File file = chooser.showSaveDialog(root.getScene().getWindow());
+        if (file == null) {
+            return;
+        }
+        Path target = confirmedTarget(file.toPath(), ZIP_EXTENSION);
+        if (target != null) {
+            model.exportAll(target);
+        }
+    }
+
+    private static boolean hasExtension(Path path, String extension) {
+        return path.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(extension);
+    }
+
+    /**
+     * The chosen file with {@code extension} appended when missing, or null when that name exists and the user
+     * declines to replace it (the chooser asked about an existing file only under the name the user typed).
+     */
+    private Path confirmedTarget(Path chosen, String extension) {
+        Path target = hasExtension(chosen, extension) ? chosen
+                : chosen.resolveSibling(chosen.getFileName().toString() + extension);
+        if (!target.equals(chosen) && Files.exists(target)
+                && !Confirm.ask(messages, root.getScene().getWindow(), messages.get("common.overwriteConfirm",
+                        "name", target.getFileName().toString()), messages.get("common.replace"))) {
+            return null;
+        }
+        return target;
     }
 
     private void exportPanel(StoredPanel panel) {
@@ -200,14 +255,8 @@ public final class PanelListScreen implements Screen {
         if (file == null) {
             return;
         }
-        Path chosen = file.toPath();
-        String name = chosen.getFileName().toString();
-        Path target = name.toLowerCase(Locale.ROOT).endsWith(JSON_EXTENSION) ? chosen
-                : chosen.resolveSibling(name + JSON_EXTENSION);
-        // the chooser asked about an existing file only under the name the user typed
-        if (!target.equals(chosen) && Files.exists(target)
-                && !Confirm.ask(messages, root.getScene().getWindow(), messages.get("common.overwriteConfirm",
-                        "name", target.getFileName().toString()), messages.get("common.replace"))) {
+        Path target = confirmedTarget(file.toPath(), JSON_EXTENSION);
+        if (target == null) {
             return;
         }
         model.exportPanel(panel.id(), target);

@@ -24,6 +24,13 @@ class ViolationCoverageTest {
             "email.invalid", "email.already_registered", "password.too_weak",
             // PDF export / layout migration: the desktop format has no layoutVersion, the PDF is built locally
             "layout_version.downgrade", "pdf.layout_outdated", "pdf.svg_invalid", "pdf.svg_too_large",
+            // web file exchange (import/export endpoints): the desktop reader reports its own format errors (PanelFormatException)
+            "export.layout_outdated", "export.unrepresentable", "import.invalid_json", "import.invalid_number",
+            "import.invalid_type", "import.invalid_value", "import.missing_property", "import.newer_version",
+            "import.unknown_property", "import.unsupported_version",
+            // web bundle (zip) exchange: the desktop reports its own BundleException reasons
+            "export.nothing_to_export", "import.archive_too_large", "import.empty_archive",
+            "import.invalid_archive", "import.too_many_files", "import.name_conflict", "import.not_processed",
             // request-level type/shape errors: the file reader rejects them (format errors, not violations)
             "value.not_a_list", "value.blank", "value.required", "value.invalid_type", "value.invalid",
             "value.too_many_decimals", "value.too_short", "endpoint.shape",

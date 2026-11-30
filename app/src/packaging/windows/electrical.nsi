@@ -72,6 +72,8 @@ FunctionEnd
 ; the running application keeps jvm.dll loaded, so it cannot be opened for writing: ask to close it, or cancel
 !macro CHECK_NOT_RUNNING PREFIX
 Function ${PREFIX}CheckNotRunning
+  ; the updater starts this setup and closes the application right after: wait silently (up to ~15 s) before asking
+  StrCpy $1 0
   ${Do}
     ClearErrors
     ${IfNot} ${FileExists} "$INSTDIR\runtime\bin\server\jvm.dll"
@@ -81,6 +83,11 @@ Function ${PREFIX}CheckNotRunning
     ${IfNot} ${Errors}
       FileClose $0
       ${Break}
+    ${EndIf}
+    ${If} $1 < 30
+      IntOp $1 $1 + 1
+      Sleep 500
+      ${Continue}
     ${EndIf}
     MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(MSG_RUNNING)" IDRETRY +2
     Abort

@@ -10,6 +10,8 @@ import app.electrical.app.panels.TrashScreen;
 import app.electrical.app.settings.Appearance;
 import app.electrical.app.settings.AppearanceMenu;
 import app.electrical.app.settings.WindowSize;
+import app.electrical.app.update.UpdateFlow;
+import app.electrical.app.update.UpdateMenu;
 import app.electrical.core.storage.PanelStore;
 import java.util.Locale;
 import javafx.beans.property.BooleanProperty;
@@ -17,7 +19,10 @@ import javafx.beans.property.IntegerProperty;
 import javafx.beans.property.ObjectProperty;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
+import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonBar;
+import javafx.scene.control.ButtonType;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.ToggleButton;
@@ -52,6 +57,8 @@ final class MainView extends BorderPane {
     private final BooleanProperty translucent;
     private final ObjectProperty<WindowSize> addElementSize;
     private final Documentation documentation;
+    private final UpdateFlow updates;
+    private final BooleanProperty autoUpdateCheck;
     private PanelsModel model;
     private Destination destination = Destination.LIST;
     private String editedPanelId = "";
@@ -59,7 +66,8 @@ final class MainView extends BorderPane {
     private Throwable storageFailure;
 
     MainView(Messages messages, Background background, Appearance appearance, IntegerProperty addElementPhases,
-             BooleanProperty translucent, ObjectProperty<WindowSize> addElementSize, Documentation documentation) {
+             BooleanProperty translucent, ObjectProperty<WindowSize> addElementSize, Documentation documentation,
+             UpdateFlow updates, BooleanProperty autoUpdateCheck) {
         this.messages = messages;
         this.background = background;
         this.appearance = appearance;
@@ -67,6 +75,9 @@ final class MainView extends BorderPane {
         this.translucent = translucent;
         this.addElementSize = addElementSize;
         this.documentation = documentation;
+        this.updates = updates;
+        this.autoUpdateCheck = autoUpdateCheck;
+        updates.bind(() -> getScene() == null ? null : getScene().getWindow(), this::confirmExit);
         getStyleClass().add("main-view");
         messages.localeProperty().addListener((o, was, now) -> rebuild());
         // F1 opens the documentation from every screen
@@ -80,6 +91,27 @@ final class MainView extends BorderPane {
             }
         });
         rebuild();
+    }
+
+    /**
+     * Before the application exits for an update: the open editor asks about unsaved changes, and so does a kept editor
+     * session (left earlier with unsaved changes, still in memory); false keeps the application.
+     */
+    private boolean confirmExit() {
+        if (screen != null && !screen.confirmLeave()) {
+            return false;
+        }
+        if (model == null || !model.hasKept()) {
+            return true;
+        }
+        ButtonType leave = new ButtonType(messages.get("editor.leave"), ButtonBar.ButtonData.OK_DONE);
+        ButtonType stay = new ButtonType(messages.get("editor.stay"), ButtonBar.ButtonData.CANCEL_CLOSE);
+        Alert alert = new Alert(Alert.AlertType.CONFIRMATION, messages.get("update.keptConfirm"), leave, stay);
+        alert.setHeaderText(null);
+        if (getScene() != null) {
+            alert.initOwner(getScene().getWindow());
+        }
+        return alert.showAndWait().orElse(stay) == leave;
     }
 
     private void openHelp() {
@@ -229,7 +261,7 @@ final class MainView extends BorderPane {
         help.setId("helpButton");
         help.setTooltip(new Tooltip(messages.get("common.helpTitle")));
         help.setOnAction(e -> openHelp());
-        HBox bar = new HBox(12, title, panels, trash, spacer, help, new AppearanceMenu(messages, appearance), new Label(messages.get("common.language")), language);
+        HBox bar = new HBox(12, title, panels, trash, spacer, help, new UpdateMenu(messages, updates, autoUpdateCheck), new AppearanceMenu(messages, appearance), new Label(messages.get("common.language")), language);
         bar.setAlignment(Pos.CENTER_LEFT);
         bar.setPadding(new Insets(8, 16, 8, 16));
         bar.getStyleClass().add("nav-bar");

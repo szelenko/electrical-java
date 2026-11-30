@@ -4,6 +4,10 @@
 
 The **Language** drop-down in the top bar: Українська (default) and English. The whole window is rebuilt at once; unsaved work in the editor is not lost. The language also decides the language of the PDF and of the contents table.
 
+## Updates
+
+The **Updates** menu in the top bar checks for a new version (automatically once a day, which you can switch off, or on demand). See [Updates](updates.md).
+
 ## Help (documentation)
 
 The **Help** button in the top bar (or `F1` on any screen) opens this documentation in your default browser, in the current language of the application. The documentation is bundled with the application as a static copy, so it **works without a network connection**; if it is missing from your installation, a message shows the expected path.

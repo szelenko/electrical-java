@@ -282,7 +282,32 @@ public final class PanelStore implements AutoCloseable {
      * is refused until fixed). An unreadable file fails with {@link Kind#UNREADABLE}.
      */
     public synchronized StoredPanel importPanel(Path source, String conflictSuffix) throws PanelStoreException {
-        StoredPanel loaded = decode(source);
+        return importLoaded(decode(source), conflictSuffix);
+    }
+
+    /** Like {@link #importPanel(Path, String)} for a panel file already read into memory (e.g. a zip entry). */
+    public synchronized StoredPanel importPanel(byte[] fileBytes, String conflictSuffix) throws PanelStoreException {
+        return importLoaded(parse(fileBytes), conflictSuffix);
+    }
+
+    /**
+     * Writes all active panels (the trash is excluded) as a bundle, see {@link PanelBundle}, to {@code target},
+     * replacing an existing file atomically. Returns the number of panels written.
+     */
+    public synchronized int exportAllTo(Path target) throws PanelStoreException {
+        List<StoredPanel> active = list().active().stream()
+                .map(p -> new StoredPanel(p.panel(), p.metadata().restored())).toList();
+        byte[] zip;
+        try {
+            zip = PanelBundle.write(active);
+        } catch (IOException e) {
+            throw PanelStoreException.io(Operation.WRITE, PanelStoreException.detail(target, e), e);
+        }
+        writeAtomically(target, "export.", zip);
+        return active.size();
+    }
+
+    private StoredPanel importLoaded(StoredPanel loaded, String conflictSuffix) throws PanelStoreException {
         String name = PanelNames.normalize(loaded.name());
         List<Violation> nameViolations = PanelValidator.validateName(name);
         if (!nameViolations.isEmpty()) {
@@ -301,14 +326,17 @@ public final class PanelStore implements AutoCloseable {
         String unique = name;
         for (int attempt = 1; taken.contains(PanelNames.uniquenessKey(unique)); attempt++) {
             String suffix = " " + (attempt == 1 ? conflictSuffix : conflictSuffix + " " + attempt);
-            unique = truncate(name, Limits.MAX_PANEL_NAME_LENGTH - suffix.codePointCount(0, suffix.length()))
-                    + suffix;
+            // trailing whitespace of the cut name is dropped before the suffix, like the web backend does
+            unique = TRAILING_SPACE.matcher(truncate(name, Limits.MAX_PANEL_NAME_LENGTH - suffix.codePointCount(0, suffix.length())))
+                    .replaceFirst("") + suffix;
         }
         StoredPanel imported = new StoredPanel(new Panel(id, unique, loaded.panel().content()),
                 PanelMetadata.created(clock.instant()));
         write(imported);
         return imported;
     }
+
+    private static final java.util.regex.Pattern TRAILING_SPACE = java.util.regex.Pattern.compile("[\\p{Z}\\s]+$");
 
     private static String truncate(String text, int maxCodePoints) {
         int length = text.codePointCount(0, text.length());
@@ -388,6 +416,10 @@ public final class PanelStore implements AutoCloseable {
             throw PanelStoreException.unreadable(UnreadableReason.TOO_LARGE,
                     "The file is larger than " + MAX_FILE_BYTES + " bytes.", null);
         }
+        return parse(bytes);
+    }
+
+    private static StoredPanel parse(byte[] bytes) throws PanelStoreException {
         String text;
         try {
             text = StandardCharsets.UTF_8.newDecoder()

@@ -27,6 +27,9 @@ public final class SettingsFile {
     private static final String TRANSLUCENT = "editor.translucent";
     private static final String ADD_WIDTH = "addElement.width";
     private static final String ADD_HEIGHT = "addElement.height";
+    private static final String AUTO_CHECK = "updates.autoCheck";
+    private static final String LAST_CHECK = "updates.lastCheck";
+    private static final String LAST_RUN_VERSION = "app.lastRunVersion";
 
     private final Path file;
 
@@ -54,7 +57,9 @@ public final class SettingsFile {
                 .findFirst().orElse(defaults.language());
         return new AppSettings(new ThemeChoice(mode, palette), language, parseInt(properties.getProperty(PHASES), 1),
                 Boolean.parseBoolean(properties.getProperty(TRANSLUCENT)),
-                new WindowSize(parseInt(properties.getProperty(ADD_WIDTH), 0), parseInt(properties.getProperty(ADD_HEIGHT), 0)));
+                new WindowSize(parseInt(properties.getProperty(ADD_WIDTH), 0), parseInt(properties.getProperty(ADD_HEIGHT), 0)),
+                !"false".equals(properties.getProperty(AUTO_CHECK)), parseLong(properties.getProperty(LAST_CHECK), 0),
+                properties.getProperty(LAST_RUN_VERSION, ""));
     }
 
     public void save(AppSettings settings) throws IOException {
@@ -67,6 +72,9 @@ public final class SettingsFile {
         properties.setProperty(LANGUAGE, settings.language().getLanguage());
         properties.setProperty(PHASES, Integer.toString(settings.addElementPhases()));
         properties.setProperty(TRANSLUCENT, Boolean.toString(settings.translucent()));
+        properties.setProperty(AUTO_CHECK, Boolean.toString(settings.autoUpdateCheck()));
+        properties.setProperty(LAST_CHECK, Long.toString(settings.lastUpdateCheck()));
+        properties.setProperty(LAST_RUN_VERSION, settings.lastRunVersion());
         if (settings.addElementSize().isSet()) {
             properties.setProperty(ADD_WIDTH, Integer.toString(settings.addElementSize().width()));
             properties.setProperty(ADD_HEIGHT, Integer.toString(settings.addElementSize().height()));
@@ -102,6 +110,14 @@ public final class SettingsFile {
     private static int parseInt(String value, int fallback) {
         try {
             return value == null ? fallback : Integer.parseInt(value.strip());
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+    }
+
+    private static long parseLong(String value, long fallback) {
+        try {
+            return value == null ? fallback : Long.parseLong(value.strip());
         } catch (NumberFormatException e) {
             return fallback;
         }

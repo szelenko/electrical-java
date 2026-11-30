@@ -37,10 +37,13 @@ class MainViewVersionTest {
     void withAKnownVersionTheLineShowsVersionAndCommit(FxRobot robot) {
         Messages messages = new Messages();
         AtomicReference<MainView> view = new AtomicReference<>();
+        Background background = new Background();
 
         onFx(robot, () -> view.set(new MainView(messages, new Background(), new Appearance(new SimpleObjectProperty<>(
                 ThemeChoice.DEFAULT)), new SimpleIntegerProperty(1), new SimpleBooleanProperty(false),
-                new SimpleObjectProperty<>(WindowSize.UNSET), new Documentation(null, new Background()))));
+                new SimpleObjectProperty<>(WindowSize.UNSET), new Documentation(null, new Background()),
+                new app.electrical.app.update.UpdateFlow(messages, null, background, new SimpleBooleanProperty(false),
+                        new javafx.beans.property.SimpleLongProperty(0), ""), new SimpleBooleanProperty(false))));
 
         AppVersion version = AppVersion.load();
         Label line = (Label) view.get().lookup("#versionLine");
@@ -88,15 +91,21 @@ class MainViewVersionTest {
         documentationConstructor.setAccessible(true);
         Object documentation = documentationConstructor.newInstance(null, background);
         Object size = loader.loadClass("app.electrical.app.settings.WindowSize").getField("UNSET").get(null);
+        Class<?> updateFlowType = loader.loadClass("app.electrical.app.update.UpdateFlow");
+        Constructor<?> flowConstructor = updateFlowType.getConstructor(loader.loadClass("app.electrical.app.i18n.Messages"),
+                javafx.application.HostServices.class, backgroundType, BooleanProperty.class,
+                javafx.beans.property.LongProperty.class, String.class);
+        Object updates = flowConstructor.newInstance(messages, null, background, new SimpleBooleanProperty(true),
+                new javafx.beans.property.SimpleLongProperty(0), "");
         Class<?> mainViewType = loader.loadClass("app.electrical.app.MainView");
         Constructor<?> constructor = mainViewType.getDeclaredConstructor(
                 loader.loadClass("app.electrical.app.i18n.Messages"), backgroundType,
                 loader.loadClass("app.electrical.app.settings.Appearance"), IntegerProperty.class,
-                BooleanProperty.class, ObjectProperty.class, documentationType);
+                BooleanProperty.class, ObjectProperty.class, documentationType, updateFlowType, BooleanProperty.class);
         constructor.setAccessible(true);
         IntegerProperty phases = new SimpleIntegerProperty(1);
         BooleanProperty translucent = new SimpleBooleanProperty(false);
         return constructor.newInstance(messages, background, appearance, phases, translucent,
-                new SimpleObjectProperty<>(size), documentation);
+                new SimpleObjectProperty<>(size), documentation, updates, new SimpleBooleanProperty(true));
     }
 }

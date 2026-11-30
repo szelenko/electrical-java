@@ -665,4 +665,94 @@ class PanelsModelTest {
         onFx(robot, () -> value.set(supplier.get()));
         return value.get();
     }
+
+    @Test
+    void hasKeptIsTrueOnlyWhileASessionIsKept() {
+        assertThat(model.hasKept()).isFalse();
+
+        model.keep("a", new EditorSession(Sample.content(), false));
+        assertThat(model.hasKept()).isTrue();
+
+        model.takeKept("a");
+        assertThat(model.hasKept()).isFalse();
+    }
+
+    @Test
+    void takingTheKeptSessionOfAnotherPanelLeavesItKept() {
+        model.keep("a", new EditorSession(Sample.content(), false));
+
+        model.takeKept("b");
+
+        assertThat(model.hasKept()).isTrue();
+    }
+
+    // ---- bulk import / export ----
+
+    @Test
+    void exportAllWritesABundleOfTheActivePanelsOnly(FxRobot robot) throws Exception {
+        store.create("A");
+        store.create("B");
+        StoredPanel gone = store.create("Gone");
+        store.moveToTrash(gone.id());
+        reload(robot);
+        Path target = dir.resolve("all.zip");
+
+        onFx(robot, () -> model.exportAll(target));
+
+        await(() -> Files.exists(target) && !model.busyProperty().get());
+        try (var zip = new java.util.zip.ZipFile(target.toFile())) {
+            assertThat(zip.stream().map(java.util.zip.ZipEntry::getName)).containsExactlyInAnyOrder("A.json", "B.json");
+        }
+        assertThat(model.errorProperty().get()).isNull();
+    }
+
+    @Test
+    void exportAllIntoAMissingFolderSetsTheScreenError(FxRobot robot) throws Exception {
+        store.create("A");
+
+        onFx(robot, () -> model.exportAll(dir.resolve("nope").resolve("all.zip")));
+
+        await(() -> model.errorProperty().get() != null);
+        assertThat(((PanelStoreException) model.errorProperty().get()).kind()).isEqualTo(PanelStoreException.Kind.IO);
+    }
+
+    @Test
+    void importAllImportsFilesAndBundlesReloadsTheListAndReportsEveryItem(FxRobot robot) throws Exception {
+        StoredPanel a = store.create("Щит");
+        Path single = exportOf(robot, a, "one.json");
+        Path bundle = dir.resolve("all.zip");
+        store.exportAllTo(bundle);
+        Path bad = dir.resolve("bad.json");
+        Files.writeString(bad, "nonsense");
+        AtomicReference<java.util.List<app.electrical.core.storage.ImportItem>> done = new AtomicReference<>();
+
+        onFx(robot, () -> model.importAll(java.util.List.of(single, bad, bundle), "(імпорт)", done::set));
+
+        await(() -> done.get() != null);
+        assertThat(done.get()).hasSize(3);
+        assertThat(done.get().get(0).imported().orElseThrow().name()).isEqualTo("Щит (імпорт)");
+        assertThat(done.get().get(1).failure()).isPresent();
+        assertThat(done.get().get(2).imported().orElseThrow().name()).isEqualTo("Щит (імпорт) 2");
+        settled(() -> model.activeOnPage().size() == 3);
+        assertThat(model.errorProperty().get()).isNull();
+    }
+
+    @Test
+    void importAllOfAViolatingArchiveReportsOneFailureAndAddsNothing(FxRobot robot) throws Exception {
+        Path archive = dir.resolve("empty.zip");
+        try (var out = new java.util.zip.ZipOutputStream(Files.newOutputStream(archive))) {
+            out.putNextEntry(new java.util.zip.ZipEntry("readme.txt"));
+            out.write(1);
+            out.closeEntry();
+        }
+        AtomicReference<java.util.List<app.electrical.core.storage.ImportItem>> done = new AtomicReference<>();
+
+        onFx(robot, () -> model.importAll(java.util.List.of(archive), "imp", done::set));
+
+        await(() -> done.get() != null);
+        assertThat(done.get()).hasSize(1);
+        assertThat(done.get().get(0).failure()).isPresent();
+        settled(() -> true);
+        assertThat(model.activeOnPage()).isEmpty();
+    }
 }

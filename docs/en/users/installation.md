@@ -62,6 +62,8 @@ One `<panel id>.json` file per panel in the data folder:
 | Linux | `$XDG_DATA_HOME/electrical` or `~/.local/share/electrical` |
 | macOS | `~/Library/Application Support/Electrical` |
 
-The same folder holds `settings.properties` (theme, language, phase mode, translucent mode) and a technical `.lock` file. Uninstalling the application does **not** touch the folder — delete it by hand to remove the data for good. Another folder can be set with the system property `electrical.data.dir` (for example `JAVA_TOOL_OPTIONS=-Delectrical.data.dir=/path`).
+The same folder holds `settings.properties` (theme, language, phase mode, translucent mode, update-check settings), the `backups` folder (zip copies made before an [update](updates.md)) and a technical `.lock` file. Uninstalling the application does **not** touch the folder — delete it by hand to remove the data for good. Another folder can be set with the system property `electrical.data.dir` (for example `JAVA_TOOL_OPTIONS=-Delectrical.data.dir=/path`).
+
+Installers and updates never touch the data folder; see [Updates](updates.md).
 
 To move panels to another computer, copy the `.json` files into its data folder or use [export and import](panels.md#export-and-import).

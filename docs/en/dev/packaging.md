@@ -84,3 +84,5 @@ Portable across Linux distributions: its runtime is built from the Temurin **Lin
 ## Third-party licences
 
 `app/src/packaging/legal/third-party/` holds the licences and NOTICE files of everything bundled (PDFBox, FontBox, Commons Logging, Jackson — Apache-2.0; JavaFX — GPLv2 with the Classpath Exception; AtlantaFX — MIT; Ikonli — Apache-2.0; Noto fonts — SIL OFL); `THIRD-PARTY.txt` lists them with versions. The `jlink` task and the cross-linked runtimes (Windows, Linux) copy the folder into the image as `legal/` and add `LICENSE.txt` (the Electrical licence) there. **Update it whenever a dependency is added or upgraded.**
+
+The runtime image also contains `java.net.http` (the update check, HTTPS); `crossModules` in `app/build.gradle.kts` lists it for the cross-linked runtimes, so the update check works in every distribution.

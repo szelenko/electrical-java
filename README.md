@@ -1,7 +1,8 @@
 # electrical-java
 
 Offline, self-contained desktop edition of the electrical panel (switchboard) builder.
-No server, no network, no database service. The distribution bundles a trimmed JRE
+No server, no database service, no network except the optional update check (one request to GitHub Releases, can be
+switched off). The distribution bundles a trimmed JRE
 (jlink) and is packaged with jpackage, so end users need no Java installed.
 
 **Documentation: <https://szelenko.github.io/electrical-java/> (Українська) and <https://szelenko.github.io/electrical-java/en/> (English).**
@@ -9,8 +10,8 @@ No server, no network, no database service. The distribution bundles a trimmed J
 The product domain is defined in the main project (`panel-domain`); this edition keeps its own
 JSON file format (top-level integer `formatVersion`): a stable panel `id` (UUID), no unknown
 properties, no floating-point numbers (lengths in tenths of a mm; voltage in tenths, frequency and
-cross-section in hundredths), and every format change bumps `formatVersion` (version 1 is still
-unfrozen and changes in place). Besides the content a panel file carries its metadata: `createdAt`,
+cross-section in hundredths), and every format change bumps `formatVersion` (version 1 is frozen: it is also the
+exchange format with the web edition, which exports and imports the same file). Besides the content a panel file carries its metadata: `createdAt`,
 `updatedAt` and, only for a panel in the trash, `trashedAt` (UTC ISO-8601, whole seconds). Details:
 `PanelCodec` Javadoc.
 
@@ -56,8 +57,10 @@ distribution (`java.home/docs`) and opened in the system browser by the **Help**
 
 Plain JavaFX with AtlantaFX and Ikonli (`mdi2`); texts are in
 `app/src/main/resources/app/electrical/app/i18n/messages_{uk,en}.properties` (`uk` is the reference).
-Theme, language, the add-element phase mode and the add-element dialog size are stored in `settings.properties` in the data directory. Panel
-import/export uses the own file format (not exchangeable with the web edition); the PDF export draws the saved
+Theme, language, the add-element phase mode, the add-element dialog size and the update-check settings are stored in `settings.properties` in the data directory. Panel
+import/export uses the own file format, which is shared with the web edition (panels exported from the web open here and
+vice versa; several panels move as a `.zip` bundle of panel files, see `docs/en/dev/file-format.md`); the update check (`app.electrical.app.update`, `java.net.http`) asks GitHub Releases for the latest release
+at startup (at most once per 24 h, `updates.autoCheck` / `updates.lastCheck` / `app.lastRunVersion` in `settings.properties`) and by hand; the PDF export draws the saved
 panel with Apache PDFBox from the same drawing primitives as the screen (`core.geometry`), with embedded Noto fonts
 (licences: `app/src/main/resources/app/electrical/app/export/fonts/OFL.txt`). Details are on the site above.
 

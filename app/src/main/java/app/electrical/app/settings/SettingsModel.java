@@ -4,10 +4,14 @@ import app.electrical.app.Background;
 import java.util.Locale;
 import javafx.beans.property.BooleanProperty;
 import javafx.beans.property.IntegerProperty;
+import javafx.beans.property.LongProperty;
 import javafx.beans.property.ObjectProperty;
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.beans.property.SimpleIntegerProperty;
+import javafx.beans.property.SimpleLongProperty;
 import javafx.beans.property.SimpleObjectProperty;
+import javafx.beans.property.SimpleStringProperty;
+import javafx.beans.property.StringProperty;
 
 /**
  * The observable settings; every change is saved on the background worker (a failed save is ignored: the
@@ -22,6 +26,9 @@ public final class SettingsModel {
     private final IntegerProperty addElementPhases;
     private final BooleanProperty translucent;
     private final ObjectProperty<WindowSize> addElementSize;
+    private final BooleanProperty autoUpdateCheck;
+    private final LongProperty lastUpdateCheck;
+    private final StringProperty lastRunVersion;
 
     public SettingsModel(SettingsFile file, Background background) {
         this.file = file;
@@ -32,11 +39,17 @@ public final class SettingsModel {
         addElementPhases = new SimpleIntegerProperty(loaded.addElementPhases());
         translucent = new SimpleBooleanProperty(loaded.translucent());
         addElementSize = new SimpleObjectProperty<>(loaded.addElementSize());
+        autoUpdateCheck = new SimpleBooleanProperty(loaded.autoUpdateCheck());
+        lastUpdateCheck = new SimpleLongProperty(loaded.lastUpdateCheck());
+        lastRunVersion = new SimpleStringProperty(loaded.lastRunVersion());
         theme.addListener(o -> save());
         language.addListener(o -> save());
         addElementPhases.addListener(o -> save());
         translucent.addListener(o -> save());
         addElementSize.addListener(o -> save());
+        autoUpdateCheck.addListener(o -> save());
+        lastUpdateCheck.addListener(o -> save());
+        lastRunVersion.addListener(o -> save());
     }
 
     public ObjectProperty<ThemeChoice> themeProperty() {
@@ -62,9 +75,24 @@ public final class SettingsModel {
         return addElementSize;
     }
 
+    /** Whether the application checks for updates by itself at startup (at most once per day). */
+    public BooleanProperty autoUpdateCheckProperty() {
+        return autoUpdateCheck;
+    }
+
+    /** The time of the last update check, epoch seconds (0 = never). */
+    public LongProperty lastUpdateCheckProperty() {
+        return lastUpdateCheck;
+    }
+
+    /** The version that ran last ("" = none recorded); set after the startup backup of an upgrade. */
+    public StringProperty lastRunVersionProperty() {
+        return lastRunVersion;
+    }
+
     private void save() {
         AppSettings snapshot = new AppSettings(theme.get(), language.get(), addElementPhases.get(),
-                translucent.get(), addElementSize.get());
+                translucent.get(), addElementSize.get(), autoUpdateCheck.get(), lastUpdateCheck.get(), lastRunVersion.get());
         background.run(() -> {
             file.save(snapshot);
             return snapshot;

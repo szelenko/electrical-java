@@ -23,6 +23,9 @@ final class JsonNodes {
         }
     }
 
+    private static final java.util.regex.Pattern INSTANT = java.util.regex.Pattern.compile(
+            "\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?Z");
+
     private final JsonNode json;
     private final String path;
     private final Set<String> read = new HashSet<>();
@@ -75,6 +78,11 @@ final class JsonNodes {
     /** A UTC timestamp with whole-second precision, e.g. {@code 2026-11-29T10:15:30Z}. */
     Instant instant() {
         String text = anyString();
+        // exactly the shape the web backend accepts (and this application always wrote): yyyy-MM-ddTHH:mm:ss, an optional
+        // fraction of 1 to 9 digits (only an all-zero one passes the whole-second check below), then Z
+        if (!INSTANT.matcher(text).matches()) {
+            throw fail("must be an ISO-8601 UTC timestamp");
+        }
         Instant instant;
         try {
             instant = Instant.parse(text);

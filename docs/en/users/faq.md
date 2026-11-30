@@ -36,5 +36,8 @@
 ??? question "\"Could not determine the data directory\""
     The user's home folder is unknown. Set the folder explicitly: `-Delectrical.data.dir=/path` (via `JAVA_TOOL_OPTIONS`).
 
+??? question "Will an update delete my panels?"
+    No. The panels live in the [data folder](installation.md#where-the-data-is), outside the installation; installers never touch it, and a zip copy is made in its `backups` folder before every update. See [Updates](updates.md).
+
 ??? question "Can I open a panel from the web edition?"
-    No: files of the offline edition are not exchanged with the web edition.
+    Yes. Export the panel in the web edition and use **Import panel** in the panel list here; the web edition imports files exported from here the same way (it gives the panel a new id, and its export needs a saved panel in the current layout). See [Export and import](panels.md#export-and-import).

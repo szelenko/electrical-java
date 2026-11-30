@@ -67,7 +67,7 @@ Reading checks the **structure**: types, required fields, **no unknown propertie
 
 ## Versioning rule
 
-`formatVersion` is currently **1**.
+`formatVersion` is currently **1**, and version 1 is **frozen**: it is the exchange format with the web edition, so it is no longer changed in place.
 
 - **Every change of the format** (a field added, removed, renamed, re-scaled, or a changed meaning) **bumps `formatVersion`** — the reader rejects unknown properties, so a new file must never be misread by an old build, nor an old one by a new build.
 - A missing, invalid or older version → "unsupported version"; a **greater** version → a distinct "created by a newer version" error. Nothing is ever loaded on a best-effort basis.
@@ -75,4 +75,12 @@ Reading checks the **structure**: types, required fields, **no unknown propertie
 
 ## Metadata, trash and exchange
 
-The trash state lives in the panel file (`trashedAt`); files are never moved. Export writes the file as an active panel (the trash mark cleared). Files are **not** exchanged with the web edition.
+The trash state lives in the panel file (`trashedAt`); files are never moved. Export writes the file as an active panel (the trash mark cleared).
+
+### Exchange with the web edition
+
+Format version 1 is shared with the web edition: a panel exported from the web edition opens in the desktop application (import) and a panel exported here opens in the web edition. The envelope is the same (`formatVersion`, `id`, `name`, `createdAt`, `updatedAt`, `content`); the web edition writes no `trashedAt`, its timestamps are UTC with whole seconds and a trailing `Z`, and the reader here accepts only that form (`yyyy-MM-ddTHH:mm:ssZ`, optionally with an all-zero fraction such as `.000`), like the web edition. The web import gives the panel and every item in it new ids, adds a suffix to a name that is already taken, and accepts a file of at most **6 MiB**; the web export needs a saved panel in the current drawing layout. Any change of the format bumps `formatVersion` on both sides.
+
+### Bundle (zip)
+
+Bulk exchange with the web edition uses a `.zip` whose entries are ordinary panel files (format v1, exactly what single export writes) at the archive root, named `<sanitised panel name>.json` (UTF-8 entry names; default archive name `electrical-panels-<YYYY-MM-DD>.zip`). Export all writes the active panels only, through a temp file and an atomic move. Import reads every importable entry (see the filter below) as a stream — nothing is extracted to a path derived from an entry name — and imports each with the single-file rules, independently. Limits, enforced by counting the bytes actually read: archive ≤ 50 MiB on disk, ≤ 500 `.json` entries, each entry ≤ 6 MiB uncompressed, ≤ 200 MiB uncompressed in total. A violated limit fails that archive only (the limits are checked in a first pass, before any entry is imported). Entry names (the shared "Bundle entry names" rule, identical in the web edition): from the panel name every control character (Unicode `Cc`) and each of `\ / : * ? " < > | %` becomes `_`; leading dots become `_`; trailing dots and whitespace are cut; the name is cut to at most 200 UTF-8 bytes on a code-point boundary (then trailing dots/whitespace are cut again); an empty result is `panel`; a Windows reserved base name (`CON`, `PRN`, `AUX`, `NUL`, `COM1`–`COM9`, `LPT1`–`LPT9`, case-insensitive) gets a `_` prefix; `.json` is appended. Duplicates are compared after full Unicode lower-casing of the stem and get ` (2)`, ` (3)`, … before `.json`. Implemented by `FileNames.bundleEntryStem`; single-file export and PDF names keep `FileNames.sanitise`. Import filter: only regular-file entries whose name ends in `.json` (case-insensitive) at any depth are imported; an entry is skipped if any path segment other than `.` starts with `.` or equals `__MACOSX`; only STORE and DEFLATE entries are accepted; the reported name is the basename. The streaming reader inflates skipped entries too, and their bytes count towards the 200 MiB total. A failure inside one entry is reported for that entry and the rest are still imported; only archive problems fail the archive. Implementation: `PanelBundle`, `PanelImporter` in `app.electrical.core.storage`.

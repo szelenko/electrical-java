@@ -101,7 +101,7 @@ abstract class ScreenshotsBase {
         outDir = Path.of(System.getProperty("electrical.screenshots.dir")).resolve(locale.getLanguage());
         seed();
         new SettingsFile(dataDir).save(new AppSettings(new ThemeChoice(ThemeMode.LIGHT, ThemePalette.BLUE), locale, 1,
-                false, WindowSize.UNSET));
+                false, WindowSize.UNSET, true, 0, ""));
         System.setProperty("electrical.data.dir", dataDir.toString());
         new ElectricalApp().start(primary);
         primary.setX(0);

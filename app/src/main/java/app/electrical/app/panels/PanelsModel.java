@@ -4,6 +4,8 @@ import app.electrical.app.Background;
 import app.electrical.core.editor.EditorSession;
 import app.electrical.core.model.PanelContent;
 import app.electrical.core.model.StoredPanel;
+import app.electrical.core.storage.ImportItem;
+import app.electrical.core.storage.PanelImporter;
 import app.electrical.core.storage.PanelListing;
 import app.electrical.core.storage.PanelStore;
 import app.electrical.core.storage.Pagination;
@@ -100,6 +102,11 @@ public final class PanelsModel {
         kept = session;
     }
 
+    /** Whether a session with unsaved changes is kept in memory (it would be lost when the application exits). */
+    public boolean hasKept() {
+        return kept != null;
+    }
+
     /** The kept session of this panel (removed from the memory), or null when there is none. */
     public EditorSession takeKept(String id) {
         EditorSession session = keptId.equals(id) ? kept : null;
@@ -183,6 +190,16 @@ public final class PanelsModel {
     /** Imports a panel file as a new panel; {@code conflictSuffix} is appended to a name that is taken. */
     public void importPanel(Path source, String conflictSuffix) {
         screenMutation(() -> store.importPanel(source, conflictSuffix));
+    }
+
+    /** Imports several panel files and zip bundles; the callback gets one item per panel (or failed archive). */
+    public void importAll(List<Path> files, String conflictSuffix, Consumer<List<ImportItem>> onDone) {
+        screenMutation(() -> PanelImporter.importAll(store, files, conflictSuffix), onDone);
+    }
+
+    /** Writes all active panels as a zip bundle to a file chosen by the user. */
+    public void exportAll(Path target) {
+        screenMutation(() -> store.exportAllTo(target));
     }
 
     public void moveToTrash(String id) {

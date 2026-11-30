@@ -23,6 +23,8 @@ dependencies {
     implementation(libs.ikonli.javafx)
     implementation(libs.ikonli.materialdesign2)
     implementation(libs.pdfbox)
+    // release JSON of the update check (already bundled through core)
+    implementation(libs.jackson.databind)
 
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
@@ -50,6 +52,9 @@ val jlinkOptions = listOf("--strip-debug", "--no-header-files", "--no-man-pages"
 // PDFBox 3 uses sun.misc.Unsafe to unmap its files: jdk.unsupported must be present (resolved in the image by the
 // merged module below, added by hand when the application runs from Gradle)
 val unsupportedModule = "jdk.unsupported"
+
+// The update check is the only network code (java.net.http, HTTPS to GitHub; the EC algorithms live in java.base)
+val httpModule = "java.net.http"
 
 tasks.named<JavaExec>("run") {
     jvmArgs(nativeAccess, "--add-modules=$unsupportedModule")
@@ -242,6 +247,7 @@ jlink {
     mergedModule {
         additive = true
         requires(unsupportedModule)
+        requires(httpModule)
     }
     launcher {
         name = "electrical"
@@ -395,8 +401,8 @@ fun Project.dockerRun(script: String, args: List<String>): List<String> {
 
 val temurinJmodsVersion = libs.versions.temurin.jmods.version.get()
 // the modules of the Linux jlink image: the application, jdk.unsupported (PDFBox) and what the image resolves through
-// "requires static" (java.sql, which brings java.transaction.xa, and jdk.jfr)
-val crossModules = listOf("app.electrical.app", unsupportedModule, "java.sql", "jdk.jfr")
+// "requires static" (java.sql, which brings java.transaction.xa, and jdk.jfr), plus the update check's HTTPS modules
+val crossModules = listOf("app.electrical.app", unsupportedModule, "java.sql", "jdk.jfr", httpModule)
 
 val checkHostJlink = tasks.register("checkHostJlink") {
     description = "Fails early when the host JDK's jlink is not exactly the version of the pinned Temurin jmods"
@@ -600,7 +606,7 @@ val appImage = tasks.register<Exec>("appImage") {
 
 tasks.register("dist") {
     group = "distribution"
-    description = "Builds the .deb, the AppImage and the Windows setup (each with the offline documentation) and SHA256SUMS.txt into build/dist"
+    description = "Builds the .deb, the AppImage and the Windows setup (each with the offline documentation) and SHA256SUMS.txt into build/dist (fails unless the asset names match the updater contract)"
     dependsOn("jpackage", appImage, windowsInstaller, offlineDocs)
     doLast {
         copy {
@@ -617,16 +623,22 @@ tasks.register("dist") {
             "the AppImage" to files.filter { it.name.endsWith(".AppImage") },
             "Electrical-Setup-$appVersion.exe" to files.filter { it.name == "Electrical-Setup-$appVersion.exe" })
         val problems = expected.filter { it.second.size != 1 }.map { "${it.first} (found ${it.second.size})" }
-        if (problems.isNotEmpty() || files.size != 3) {
-            throw GradleException("build/dist must hold exactly the .deb, the AppImage and Electrical-Setup-$appVersion.exe; " +
-                    "problems: ${problems.joinToString(", ").ifEmpty { "none" }}; files: ${files.map { it.name }}")
+        // the updater looks the files up by these exact names (docs/*/dev/releasing.md, "The updater contract")
+        val names = listOf("electrical_${appVersion}_amd64.deb", "Electrical-$appVersion-x86_64.AppImage", "Electrical-Setup-$appVersion.exe")
+        val missing = names.filter { name -> files.none { it.name == name } }
+        if (problems.isNotEmpty() || files.size != 3 || missing.isNotEmpty()) {
+            throw GradleException("build/dist must hold exactly the .deb, the AppImage and Electrical-Setup-$appVersion.exe " +
+                    "with the names $names; problems: ${problems.joinToString(", ").ifEmpty { "none" }}; " +
+                    "missing: $missing; files: ${files.map { it.name }}")
         }
         val sums = files.joinToString("") { file ->
             val digest = MessageDigest.getInstance("SHA-256")
             DigestInputStream(file.inputStream(), digest).use { it.copyTo(OutputStream.nullOutputStream()) }
             "${sha256Hex(digest)}  ${file.name}\n"
         }
-        distDir.get().file("SHA256SUMS.txt").asFile.writeText(sums)
+        val sumsFile = distDir.get().file("SHA256SUMS.txt").asFile
+        sumsFile.writeText(sums)
+        if (!sumsFile.isFile) throw GradleException("SHA256SUMS.txt was not written")
     }
 }
 
