@@ -1,6 +1,6 @@
 # Встановлення
 
-Готові збірки лежать на сторінці [Releases](https://github.com/SZelenko/electrical-java/releases) репозиторію. Поруч із файлами є `SHA256SUMS.txt` — за ним можна перевірити завантаження.
+Готові збірки лежать на сторінці [Releases](https://github.com/szelenko/electrical-java/releases) репозиторію. Поруч із файлами є `SHA256SUMS.txt` — за ним можна перевірити завантаження.
 
 | Система | Файл |
 |---|---|

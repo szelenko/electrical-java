@@ -142,12 +142,12 @@ Windows machine - it is not exercised on the Linux build host.
 ## License / Ліцензія
 
 PolyForm Noncommercial License 1.0.0 (`LICENSE`): noncommercial use is allowed under the licence; commercial use
-needs the author's written permission (contact via the [GitHub profile](https://github.com/SZelenko)). Third-party
+needs the author's written permission (contact via the [GitHub profile](https://github.com/szelenko)). Third-party
 components keep their own licences (`app/src/packaging/legal/third-party/`). The licence text is also shipped in the
 `legal` folder of the runtime image and shown on the Windows installer's licence page.
 
 Ліцензія PolyForm Noncommercial 1.0.0 (`LICENSE`): некомерційне використання дозволене на умовах ліцензії;
-комерційне потребує письмового дозволу автора (зв'язок через [профіль GitHub](https://github.com/SZelenko)).
+комерційне потребує письмового дозволу автора (зв'язок через [профіль GitHub](https://github.com/szelenko)).
 Сторонні компоненти зберігають власні ліцензії (`app/src/packaging/legal/third-party/`).
 
 ## Requirements

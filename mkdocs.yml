@@ -1,8 +1,8 @@
 site_name: Electrical
 site_description: Offline desktop electrical panel builder / Офлайн-конструктор електрощитів
 site_url: https://szelenko.github.io/electrical-java/
-repo_url: https://github.com/SZelenko/electrical-java
-repo_name: SZelenko/electrical-java
+repo_url: https://github.com/szelenko/electrical-java
+repo_name: szelenko/electrical-java
 docs_dir: docs
 strict: true
 exclude_docs: |

@@ -29,6 +29,8 @@ import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
 import javafx.scene.control.Tooltip;
 import javafx.scene.layout.FlowPane;
+import javafx.scene.layout.Region;
+import javafx.scene.layout.StackPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 import javafx.stage.Screen;
@@ -57,6 +59,11 @@ final class AddElementDialog extends Dialog<Void> {
     /** The smallest outer size: the mode switch, one card and the close button stay visible. */
     private static final int MIN_WIDTH = 420;
     private static final int MIN_HEIGHT = 320;
+    private static final double CARD_WIDTH = 150;
+    private static final double CARD_HEIGHT = 215;
+    private static final double CARD_PADDING = 8;
+    private static final int REASON_LINES = 3;
+    private static final double REASON_LINE_HEIGHT = 18;
     private static final double DEFAULT_VIEWPORT_WIDTH = 760;
     private static final double DEFAULT_VIEWPORT_HEIGHT = 560;
     /** Room left around the scroll pane in the outer window (title bar, borders, the button bar, paddings). */
@@ -151,6 +158,8 @@ final class AddElementDialog extends Dialog<Void> {
             Label heading = new Label(m.get("editor.addDialog.groups." + group.name().toLowerCase(Locale.ROOT)));
             heading.getStyleClass().add("title-4");
             FlowPane flow = new FlowPane(10, 10);
+            flow.setRowValignment(javafx.geometry.VPos.TOP);
+            flow.setAlignment(Pos.TOP_LEFT);
             for (Card card : cards) {
                 if (card.group() == group) {
                     flow.getChildren().add(view(card));
@@ -164,8 +173,10 @@ final class AddElementDialog extends Dialog<Void> {
     private Node view(Card card) {
         VBox box = new VBox(4);
         box.setAlignment(Pos.TOP_CENTER);
-        box.setPadding(new Insets(8));
-        box.setPrefWidth(150);
+        box.setPadding(new Insets(CARD_PADDING));
+        box.setPrefWidth(CARD_WIDTH);
+        box.setMinWidth(CARD_WIDTH);
+        box.setMaxWidth(CARD_WIDTH);
         Label name = new Label(card.name());
         name.setStyle("-fx-font-weight: bold;");
         box.getChildren().addAll(card.picture().get(), name);
@@ -177,6 +188,14 @@ final class AddElementDialog extends Dialog<Void> {
         card.reason().ifPresent(reason -> {
             Label label = new Label(reason);
             label.setWrapText(true);
+            label.setTextAlignment(javafx.scene.text.TextAlignment.CENTER);
+            // wraps to the card's inner width, at most REASON_LINES lines (ellipsis); the full text is in the tooltip
+            label.setMinWidth(CARD_WIDTH - 2 * CARD_PADDING);
+            label.setPrefWidth(CARD_WIDTH - 2 * CARD_PADDING);
+            label.setMaxWidth(CARD_WIDTH - 2 * CARD_PADDING);
+            label.setMinHeight(REASON_LINES * REASON_LINE_HEIGHT);
+            label.setPrefHeight(REASON_LINES * REASON_LINE_HEIGHT);
+            label.setMaxHeight(REASON_LINES * REASON_LINE_HEIGHT);
             label.getStyleClass().add("error-text");
             box.getChildren().add(label);
         });
@@ -185,11 +204,23 @@ final class AddElementDialog extends Dialog<Void> {
         button.setContentDisplay(ContentDisplay.GRAPHIC_ONLY);
         button.getStyleClass().add("add-card");
         button.setId("add-" + card.id());
+        // a fixed size: the card never stretches with its row or the scroll pane
+        button.setMinSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
+        button.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
+        button.setPrefSize(CARD_WIDTH, CARD_HEIGHT);
+        box.setPrefHeight(CARD_HEIGHT);
+        box.setMinHeight(CARD_HEIGHT);
+        box.setMaxHeight(CARD_HEIGHT);
         button.setStyle("-fx-background-color: transparent; -fx-padding: 0; -fx-border-color: -color-border-default; "
                 + "-fx-border-radius: 6;");
         if (card.reason().isPresent()) {
             // the reason is written on the card itself (a disabled node shows no tooltip)
             button.setDisable(true);
+            // a disabled node shows no tooltip, so the full reason is attached to an enabled wrapper
+            StackPane wrapper = new StackPane(button);
+            wrapper.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
+            Tooltip.install(wrapper, new Tooltip(card.reason().get()));
+            return wrapper;
         } else {
             button.setTooltip(new Tooltip(card.title()));
             button.setOnAction(e -> {

@@ -29,4 +29,4 @@ There is also a web edition of the builder (a browser client and a server with u
 
 License: [PolyForm Noncommercial 1.0.0](license.md).
 
-Source code and ready-made builds: [github.com/SZelenko/electrical-java](https://github.com/SZelenko/electrical-java).
+Source code and ready-made builds: [github.com/szelenko/electrical-java](https://github.com/szelenko/electrical-java).

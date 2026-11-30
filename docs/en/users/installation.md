@@ -1,6 +1,6 @@
 # Installation
 
-Ready-made builds are on the [Releases](https://github.com/SZelenko/electrical-java/releases) page of the repository. `SHA256SUMS.txt` next to the files lets you verify a download.
+Ready-made builds are on the [Releases](https://github.com/szelenko/electrical-java/releases) page of the repository. `SHA256SUMS.txt` next to the files lets you verify a download.
 
 | System | File |
 |---|---|

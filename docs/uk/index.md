@@ -29,4 +29,4 @@
 
 Ліцензія: [PolyForm Noncommercial 1.0.0](license.md).
 
-Вихідний код і готові збірки: [github.com/SZelenko/electrical-java](https://github.com/SZelenko/electrical-java).
+Вихідний код і готові збірки: [github.com/szelenko/electrical-java](https://github.com/szelenko/electrical-java).
